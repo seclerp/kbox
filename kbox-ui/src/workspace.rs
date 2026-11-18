@@ -214,9 +214,13 @@ impl Render for Workspace {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::component::dock::{DockAreaState, DockPlacement, DockState, PanelState};
+    use gpui_kit::component::dock::{
+        DockAreaState, DockPlacement, DockState, PanelInfo, PanelState,
+    };
     use gpui_kit::{AppContext as _, TestAppContext, WindowOptions};
     use kbox_daemon_client::service::DaemonService;
+
+    use crate::commands::{CommandDispatcher, OpenFileCommand};
 
     use super::Workspace;
 
@@ -357,6 +361,92 @@ mod tests {
         crate::layout::read_layout(&layout).expect("corrupt layout file was repaired");
 
         crate::dispatchers::Dispatchers::reset();
+    }
+
+    #[gpui_kit::test]
+    fn file_tab_survives_a_relaunch(cx: &mut TestAppContext) {
+        let _guard = crate::dispatchers::TEST_MUTEX
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let _env = LayoutFileOverride::new(&dir.path().join("layout.json"));
+        let file = dir.path().join("main.mjs");
+        std::fs::write(&file, "console.log(42);\n").expect("write main.mjs");
+
+        // Open a file tab, then write the layout out as if the app had quit
+        // with the tab open.
+        cx.update(init_app_state);
+        let (window, workspace) = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| Workspace::new(window, cx))
+            })
+            .expect("open test window")
+        });
+        cx.run_until_parked();
+        cx.update(|cx| CommandDispatcher::dispatch(OpenFileCommand { path: file.clone() }, cx));
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, _| window.refresh())
+            .expect("window is still open");
+
+        let dumped = cx.update(|cx| workspace.read(cx).dock_area.read(cx).dump(cx));
+        assert_persisted_file_tab(&dumped, &file);
+        crate::layout::write_layout(&kbox_core::paths::layout_file_path(), &dumped)
+            .expect("write the layout with the tab");
+
+        // Relaunch: the second window restores the file tab from the file.
+        let (window, workspace) = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| Workspace::new(window, cx))
+            })
+            .expect("open test window")
+        });
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, _| window.refresh())
+            .expect("window is still open");
+
+        let docs = cx.update(|cx| crate::AppState::global(cx).open_documents.clone());
+        let restored = cx.update(|cx| docs.read(cx).view(&file, cx));
+        assert!(restored.is_some(), "the file tab was restored");
+
+        // The restored tab is tracked: opening the same file again must
+        // focus it, not add a second tab.
+        cx.update(|cx| CommandDispatcher::dispatch(OpenFileCommand { path: file.clone() }, cx));
+        cx.run_until_parked();
+        let redumped = cx.update(|cx| workspace.read(cx).dock_area.read(cx).dump(cx));
+        let mut names = Vec::new();
+        collect_panel_names(&redumped.center, &mut names);
+        let tabs = names
+            .iter()
+            .filter(|name| name.as_str() == "FileView")
+            .count();
+        assert_eq!(tabs, 1, "the reopened file must not duplicate the tab");
+
+        crate::dispatchers::Dispatchers::reset();
+    }
+
+    /// Asserts the dump carries a file tab with `file`'s path as its payload.
+    fn assert_persisted_file_tab(state: &DockAreaState, file: &std::path::Path) {
+        let tab = find_file_tab(&state.center).expect("the file tab is in the dump");
+        match tab {
+            PanelInfo::Panel(value) => {
+                assert_eq!(
+                    value["path"].as_str(),
+                    file.to_str(),
+                    "the file tab must persist its path"
+                );
+            }
+            _ => panic!("the file tab must persist its path"),
+        }
+    }
+
+    fn find_file_tab(panel: &PanelState) -> Option<&PanelInfo> {
+        if panel.children.is_empty() {
+            if panel.panel_name == "FileView" {
+                return Some(&panel.info);
+            }
+            return None;
+        }
+        panel.children.iter().find_map(find_file_tab)
     }
 
     /// Collects the persisted leaf panel names of the whole area and asserts

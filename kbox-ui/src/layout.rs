@@ -5,13 +5,16 @@
 //! the glob includes GPUI's `test` macro, which shadows Rust's built-in
 //! `#[test]` (see `log_panel.rs` for the trap).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use gpui_kit::component::dock::{DockAreaState, panel_handle, register_panel};
+use gpui_kit::component::dock::{
+    DockAreaState, PanelBuildContext, PanelInfo, panel_handle, register_panel,
+};
 use gpui_kit::{App, AppContext as _, Entity, Global, Window};
 
-use crate::{LogPanel, OutputsPanel, SourceEditor};
+use crate::file_view::{Content, FileView, classify};
+use crate::{AppState, LogPanel, OutputsPanel, SourceEditor};
 
 /// Version of kbox's persisted dock layout. A file written with a different
 /// version is discarded in favor of the default layout.
@@ -23,6 +26,7 @@ pub(crate) const LAYOUT_VERSION: usize = 1;
 pub(crate) const SOURCE_PANEL_NAME: &str = "SourceEditor";
 pub(crate) const LOG_PANEL_NAME: &str = "LogPanel";
 pub(crate) const OUTPUTS_PANEL_NAME: &str = "OutputsPanel";
+pub(crate) const FILE_PANEL_NAME: &str = "FileView";
 
 /// The `SourceEditor` most recently built by a panel registry builder.
 ///
@@ -52,6 +56,9 @@ pub(crate) fn register_panels(cx: &mut App) {
     register_panel(cx, OUTPUTS_PANEL_NAME, |_, window, cx| {
         panel_handle(build_outputs_panel(window, cx))
     });
+    register_panel(cx, FILE_PANEL_NAME, |context, window, cx| {
+        panel_handle(build_file_view(context, window, cx))
+    });
 }
 
 pub(crate) fn build_source_editor(window: &mut Window, cx: &mut App) -> Entity<SourceEditor> {
@@ -64,6 +71,45 @@ pub(crate) fn build_log_panel(window: &mut Window, cx: &mut App) -> Entity<LogPa
 
 pub(crate) fn build_outputs_panel(window: &mut Window, cx: &mut App) -> Entity<OutputsPanel> {
     cx.new(|cx| OutputsPanel::new(window, cx))
+}
+
+/// Rebuilds a persisted file tab. The path comes from the panel payload; the
+/// contents are re-read from disk, so a file that no longer exists restores
+/// as a tab with a "cannot read" message, exactly like a first open of it.
+pub(crate) fn build_file_view(
+    context: PanelBuildContext,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<FileView> {
+    let path = match context.info() {
+        PanelInfo::Panel(value) => value
+            .get("path")
+            .and_then(|path| path.as_str())
+            .map(PathBuf::from),
+        _ => None,
+    };
+
+    let view = cx.new(|cx| {
+        let content = match &path {
+            Some(path) => std::fs::read(path)
+                .map_or_else(|err| Content::Unreadable(err.to_string()), classify),
+            None => Content::Unreadable("the persisted tab has no path".into()),
+        };
+        FileView::new(path.clone().unwrap_or_default(), content, window, cx)
+    });
+
+    // Register the restored tab with the open-documents model, or the next
+    // open of the same file would add a duplicate tab.
+    if let Some(path) = path {
+        AppState::global(cx)
+            .open_documents
+            .clone()
+            .update(cx, |documents, _| {
+                documents.track(path, view.downgrade());
+            });
+    }
+
+    view
 }
 
 /// Takes the `SourceEditor` stashed by a registry builder during a

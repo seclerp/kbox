@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use gpui_kit::base::dock::{Panel as BasePanel, PanelEvent};
 use gpui_kit::component::{
     ActiveTheme as _,
-    dock::Panel,
+    dock::{Panel, PanelInfo, PanelState},
     input::{Editor, EditorState},
 };
 // Explicit imports, not `use gpui_kit::*`: with the test-support feature the
@@ -146,6 +146,18 @@ impl BasePanel for FileView {
 
     fn closable(&self, _cx: &App) -> bool {
         true
+    }
+
+    /// Persists the tab as its file path; the layout-restore builder re-reads
+    /// the file and rebuilds the view from it.
+    fn dump(&self, _cx: &App) -> PanelState {
+        PanelState {
+            panel_name: self.panel_name().to_string(),
+            children: Vec::new(),
+            info: PanelInfo::Panel(serde_json::json!({
+                "path": self.path.to_string_lossy(),
+            })),
+        }
     }
 }
 

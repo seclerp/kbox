@@ -59,6 +59,12 @@ impl OpenDocumentsModel {
         self.dock_area.as_ref()
     }
 
+    /// Records a tab the layout restore built, so a later open of the same
+    /// path focuses it instead of adding a duplicate tab.
+    pub fn track(&mut self, path: PathBuf, view: WeakEntity<FileView>) {
+        self.open_files.insert(path, view);
+    }
+
     /// The open file view for `path`, if its tab is still in the dock.
     ///
     /// A live weak handle is not enough on its own — between a tab close and
