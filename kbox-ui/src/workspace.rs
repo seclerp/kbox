@@ -1,5 +1,4 @@
 use std::rc::Rc;
-use std::time::Duration;
 
 use crate::layout;
 use crate::source_editor::SourceEditor;
@@ -9,10 +8,7 @@ use gpui_kit::base::v_flex;
 use gpui_kit::component::{
     Icon, IconName, TitleBar,
     button::{Button, ButtonVariants},
-    dock::{
-        ClosePanel, DockArea, DockAreaState, DockEvent, DockLayout, DockPlacement, DockSkin,
-        ToggleZoom, panel_handle,
-    },
+    dock::{ClosePanel, DockArea, DockLayout, DockPlacement, DockSkin, ToggleZoom, panel_handle},
 };
 use gpui_kit::*;
 use kbox_core::paths::layout_file_path;
@@ -22,9 +18,6 @@ const DOCK_CONTEXT: &str = "Dock";
 
 /// Initial share of the window width given to the log panel. The splitter is user-resizable.
 const LOG_WIDTH_FRACTION: f32 = 0.2;
-
-/// Quiet period after the last layout change before the file is rewritten.
-const SAVE_DEBOUNCE: Duration = Duration::from_secs(1);
 
 pub(crate) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -43,10 +36,6 @@ pub struct Workspace {
     /// The dock skin draws tab close buttons only while this handle lives and
     /// [`DockSkin::set_close_button_visible`] was called on it.
     _skin: Rc<DockSkin>,
-    /// The last layout written to disk; skips no-op writes.
-    last_layout_state: Option<DockAreaState>,
-    /// Pending debounced save; replacing it cancels the previous one.
-    _save_layout_task: Option<Task<()>>,
 }
 
 impl Workspace {
@@ -64,20 +53,6 @@ impl Workspace {
             None => Self::default_layout(&dock_area, window, cx),
         };
 
-        // Persist layout edits: debounced while running, once more at quit.
-        // Attached after the initial layout is established because
-        // `set_center`, `add_panel_view` and `load` all emit
-        // `LayoutChanged`, and startup must not schedule a save.
-        cx.subscribe_in(
-            &dock_area,
-            window,
-            |this, dock_area, ev: &DockEvent, window, cx| {
-                if let DockEvent::LayoutChanged = ev {
-                    this.save_layout_later(dock_area, window, cx);
-                }
-            },
-        )
-        .detach();
         cx.on_app_quit(|this, cx| {
             // Written synchronously: only this returned future is awaited
             // during GPUI's shutdown budget, so a spawned write could be
@@ -105,8 +80,6 @@ impl Workspace {
             source,
             status_line,
             _skin: skin,
-            last_layout_state: None,
-            _save_layout_task: None,
         }
     }
 
@@ -177,37 +150,6 @@ impl Workspace {
             log::warn!("failed to save the default dock layout: {err:#}");
         }
         source
-    }
-
-    /// Rewrites the layout file after a quiet period. Replacing
-    /// `_save_layout_task` cancels the previous pending save, so a burst of
-    /// edits results in one write.
-    fn save_layout_later(
-        &mut self,
-        dock_area: &Entity<DockArea>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let dock_area = dock_area.clone();
-        let path = layout_file_path();
-        self._save_layout_task = Some(cx.spawn_in(window, async move |this, window| {
-            window.background_executor().timer(SAVE_DEBOUNCE).await;
-
-            _ = this.update_in(window, move |this, _, cx| {
-                let state = dock_area.read(cx).dump(cx);
-
-                let last_layout_state = this.last_layout_state.clone();
-                if Some(&state) == last_layout_state.as_ref() {
-                    return;
-                }
-
-                if let Err(err) = layout::write_layout(&path, &state) {
-                    log::warn!("failed to save the dock layout: {err:#}");
-                    return;
-                }
-                this.last_layout_state = Some(state);
-            });
-        }));
     }
 
     fn workspace(&mut self) -> impl IntoElement {

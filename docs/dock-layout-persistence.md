@@ -2,7 +2,7 @@
 
 Research question: can kbox serialize its dock state — which panels are open, dock positions and sizes, the active tab — and restore it on the next launch?
 
-**Verdict: yes, entirely from kbox.** The gpui-kit fork already ships a complete persistence API (`DockArea::dump`/`load`, a serde schema, a panel registry, and a layout-changed event), and its dock example demonstrates the full save/restore cycle. This branch contains a working prototype built on that API with zero changes to the submodule. `docs/kbox-research.md` §11.1 anticipated exactly this: "GPUI Kit's dock supports it, so it can be turned on without redesigning anything."
+**Verdict: yes, entirely from kbox.** The gpui-kit fork already ships a complete persistence API (`DockArea::dump`/`load`, a serde schema, and a panel registry), and its dock example demonstrates the full save/restore cycle. This branch contains a working prototype built on that API with zero changes to the submodule. `docs/kbox-research.md` §11.1 anticipated exactly this: "GPUI Kit's dock supports it, so it can be turned on without redesigning anything."
 
 ## The kit API used
 
@@ -14,7 +14,6 @@ Everything is reachable through `gpui_kit::component::dock` (no direct `gpui-bas
 | `DockArea::load(state, window, cx)` | Rebuilds the layout from a state, constructing every panel through the registry. Always returns `Ok(())` — the real failure surface is file read + serde parse, which is kbox's code. |
 | `DockAreaState` / `DockState` / `PanelState` / `PanelInfo` | The on-disk schema, all `Serialize + Deserialize`. Container names (`"StackPanel"`, `"TabPanel"`) and serde tags are pinned by kit tests — the schema is a frozen contract. `DockAreaState::version` gates compatibility. |
 | `register_panel(cx, name, builder)` | Maps a persisted panel name back to a builder. On load, an unregistered name becomes a placeholder that carries the original state forward, so a round trip never erases unknown panels. |
-| `DockEvent::LayoutChanged` | Emitted after every layout edit. The kit's own doc: "Subscribe to persist it; this fires on every edit, so a subscriber that writes to disk should debounce." |
 
 Panels are identified across restarts **by `panel_name`, not by entity id** — `PanelId` wraps a per-run `EntityId`. The default `Panel::dump` persists the name only, which is sufficient for kbox's three panels (none has per-panel state worth saving yet).
 
@@ -27,9 +26,7 @@ Startup order is unchanged: `kbox_ui::init` (now also registers the panels) → 
 - **Source recovery** — the one gap the kit leaves: a restored layout's panels are built by the registry inside `load`, not by `Workspace`, and there is no public name→panel lookup. The `SourceEditor` builder stashes the live entity in a `BuiltPanels` global; `Workspace::restore_layout` takes it after `load` (the compile button needs the real entity).
 - **Restore with fallback** — `Workspace::new` calls `restore_layout`; `None` (missing file, unparsable JSON, version mismatch, no source panel) falls back to `default_layout`, which is the previous hardcoded construction extracted verbatim — and which writes the file immediately, so an absent or corrupt file never survives a launch.
 - **Version gate** — the dock is constructed with `Some(LAYOUT_VERSION)` (= 1); `dump` writes it into the file, and a mismatched version silently falls back to the default layout. The kit example prompts the user instead; a "reset layout?" prompt or command is deferred UX.
-- **Saving** — two triggers:
-  - Debounced: a `DockEvent::LayoutChanged` subscription schedules a write after a 1 s quiet period (`SAVE_DEBOUNCE`); replacing the pending task cancels the previous one, and unchanged dumps are skipped via `last_layout_state`. The subscription is attached *after* the initial layout is established, because `set_center`, `add_panel_view` and `load` all emit `LayoutChanged` and startup must not schedule a save.
-  - At quit: `cx.on_app_quit` dumps and writes synchronously. This deliberately deviates from the kit example, which spawns the write in the background — GPUI awaits only the future returned by the quit handler (within its 200 ms shutdown budget), so a fire-and-forget spawn can be cut off. A few-KB JSON write fits the budget with room to spare.
+- **Saving** — once, at quit: `cx.on_app_quit` dumps and writes synchronously. This deliberately deviates from the kit example, which spawns the write in the background — GPUI awaits only the future returned by the quit handler (within its 200 ms shutdown budget), so a fire-and-forget spawn can be cut off. A few-KB JSON write fits the budget with room to spare. There is no `LayoutChanged` listener on purpose: mid-session edits live only in memory, so a crash loses that session's layout changes. If that ever matters, the kit's `DockEvent::LayoutChanged` plus a debounced write is the upgrade path.
 
 ## What is persisted — and what is not
 
@@ -44,7 +41,6 @@ Not persisted: panel *content*. SOURCE resets to the template, the log rebuilds 
 - **Known edge**: a hand-edited file that parses but has no SOURCE panel falls back to the default layout, layered over whatever the file already loaded into the docks — non-closable panels could appear twice. Only reachable by editing the file by hand.
 - **Reset UX**: there is no reset command or UI yet; deleting `~/.cache/kbox/layout.json` (or pointing `KBOX_LAYOUT_FILE` elsewhere) resets to defaults.
 - **Per-snippet layouts** (`docs/kbox-research.md` §11.1's end state): would change the file naming/scope only; the versioned schema and per-panel payloads accommodate it without redesign.
-- **Test coverage of the debounce**: gpui-kit tests never deliver cross-entity subscriptions, so the debounced save is verified by the manual run, not by CI. The save→restore cycle itself is covered by `persisted_layout_round_trips`.
 
 ## How to verify
 
@@ -65,4 +61,4 @@ cargo run -p kbox-desktop
 | `kbox-core/src/paths.rs` | `layout_file_path()` |
 | `kbox-ui/src/layout.rs` | New: version, panel registration, `read_layout`/`write_layout`, `BuiltPanels` |
 | `kbox-ui/src/lib.rs` | `mod layout;` + `register_panels` in `init` |
-| `kbox-ui/src/workspace.rs` | Restore-with-fallback, debounced save, quit save, tests |
+| `kbox-ui/src/workspace.rs` | Restore-with-fallback, quit-time save, tests |
