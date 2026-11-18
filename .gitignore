@@ -1,6 +1,6 @@
-# Shared ignores. Language-specific rules live in klab-app/.gitignore and klab-daemon/.gitignore.
+# Shared ignores. Language-specific rules live in kbox-app/.gitignore and kbox-daemon/.gitignore.
 
-# JetBrains IDE projects (root workspace, klab-app in RustRover, klab-daemon in IntelliJ IDEA)
+# JetBrains IDE projects (root workspace, kbox-app in RustRover, kbox-daemon in IntelliJ IDEA)
 .idea/*
 
 # Whitelist shared, machine-independent project configurations

@@ -4,11 +4,11 @@
   <component name="GradleSettings">
     <option name="linkedExternalProjectsSettings">
       <GradleProjectSettings>
-        <option name="externalProjectPath" value="$PROJECT_DIR$/klab-daemon" />
+        <option name="externalProjectPath" value="$PROJECT_DIR$/kbox-daemon" />
         <option name="gradleJvm" value="#JAVA_HOME" />
         <option name="modules">
           <set>
-            <option value="$PROJECT_DIR$/klab-daemon" />
+            <option value="$PROJECT_DIR$/kbox-daemon" />
           </set>
         </option>
       </GradleProjectSettings>

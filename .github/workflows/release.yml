@@ -67,19 +67,19 @@ jobs:
 
       - name: Build Daemon Distribution
         run: |
-          cd klab-daemon
+          cd kbox-daemon
           ./gradlew installDist --no-daemon
 
       - name: Build Rust Binary (Release)
-        run: cargo build --release --target ${{ matrix.target }} -p klab
+        run: cargo build --release --target ${{ matrix.target }} -p kbox
 
       - name: Package Artifacts (Unix)
         if: runner.os != 'Windows'
         run: |
-          PKG_NAME="klab-${{ github.ref_name }}-${{ matrix.target }}"
+          PKG_NAME="kbox-${{ github.ref_name }}-${{ matrix.target }}"
           mkdir -p "dist/${PKG_NAME}/daemon"
-          cp "target/${{ matrix.target }}/release/klab" "dist/${PKG_NAME}/"
-          cp -r klab-daemon/build/install/klab-daemon/* "dist/${PKG_NAME}/daemon/"
+          cp "target/${{ matrix.target }}/release/kbox" "dist/${PKG_NAME}/"
+          cp -r kbox-daemon/build/install/kbox-daemon/* "dist/${PKG_NAME}/daemon/"
           cp README.md LICENSE "dist/${PKG_NAME}/"
           tar -czvf "dist/${PKG_NAME}.tar.gz" -C dist "${PKG_NAME}"
           echo "ARCHIVE_PATH=dist/${PKG_NAME}.tar.gz" >> $GITHUB_ENV
@@ -88,10 +88,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $pkgName = "klab-${{ github.ref_name }}-${{ matrix.target }}"
+          $pkgName = "kbox-${{ github.ref_name }}-${{ matrix.target }}"
           New-Item -ItemType Directory -Force -Path "dist/$pkgName/daemon"
-          Copy-Item "target/${{ matrix.target }}/release/klab.exe" -Destination "dist/$pkgName/"
-          Copy-Item -Recurse "klab-daemon/build/install/klab-daemon/*" -Destination "dist/$pkgName/daemon/"
+          Copy-Item "target/${{ matrix.target }}/release/kbox.exe" -Destination "dist/$pkgName/"
+          Copy-Item -Recurse "kbox-daemon/build/install/kbox-daemon/*" -Destination "dist/$pkgName/daemon/"
           Copy-Item "README.md", "LICENSE" -Destination "dist/$pkgName/"
           Compress-Archive -Path "dist/$pkgName" -DestinationPath "dist/$pkgName.zip"
           echo "ARCHIVE_PATH=dist/$pkgName.zip" >> $env:GITHUB_ENV

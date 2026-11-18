@@ -1,0 +1,15 @@
+[package]
+name = "kbox-daemon-client"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+kbox-core.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }
+prost.workspace = true
+tonic.workspace = true
+anyhow.workspace = true
+
+[build-dependencies]
+tonic-build.workspace = true
+protoc-bin-vendored.workspace = true

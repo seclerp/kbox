@@ -1,9 +1,9 @@
 syntax = "proto3";
 
-package dev.klab.daemon;
+package dev.kbox.daemon;
 
 option java_multiple_files = true;
-option java_package = "dev.klab.daemon.proto";
+option java_package = "dev.kbox.daemon.proto";
 option java_outer_classname = "DaemonProto";
 
 service DaemonService {

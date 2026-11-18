@@ -61,7 +61,7 @@ jobs:
 
       - name: Build & Test Kotlin Daemon
         run: |
-          cd klab-daemon
+          cd kbox-daemon
           ./gradlew check installDist --no-daemon
 
       - name: Check Rust Formatting

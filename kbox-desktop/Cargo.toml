@@ -1,0 +1,17 @@
+[package]
+name = "kbox-desktop"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "kbox"
+path = "src/main.rs"
+
+[dependencies]
+kbox-daemon-client.workspace = true
+kbox-core.workspace = true
+kbox-ui.workspace = true
+tokio = { workspace = true, features = ["full"] }
+clap.workspace = true
+gpui-kit.workspace = true
+futures.workspace = true

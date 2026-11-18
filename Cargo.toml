@@ -1,6 +1,6 @@
 # Virtual Cargo workspace: lets RustRover / rust-analyzer auto-attach workspace crates when the repo root is opened.
 [workspace]
-members = ["klab-core", "klab-daemon-client", "klab-ui", "klab-desktop"]
+members = ["kbox-core", "kbox-daemon-client", "kbox-ui", "kbox-desktop"]
 exclude = ["third_party"] # vendored deps bring their own Cargo workspaces
 resolver = "3"
 
@@ -10,9 +10,9 @@ edition = "2024"
 
 [workspace.dependencies]
 # Internal crates
-klab-core = { path = "klab-core" }
-klab-daemon-client = { path = "klab-daemon-client" }
-klab-ui = { path = "klab-ui" }
+kbox-core = { path = "kbox-core" }
+kbox-daemon-client = { path = "kbox-daemon-client" }
+kbox-ui = { path = "kbox-ui" }
 
 # Third-party crates (keep features minimal here; members add what they need)
 async-trait = "0.1"
