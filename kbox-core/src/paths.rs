@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::env::KBOX_DAEMON_LOG;
+use crate::env::{KBOX_DAEMON_LOG, KBOX_LAYOUT_FILE};
 
 /// Returns the base directory for kbox data (cache, logs, etc.).
 ///
@@ -28,6 +28,21 @@ pub fn daemon_log_path() -> PathBuf {
     }
 
     kbox_data_dir().join("daemon.log")
+}
+
+/// Returns the path to the persisted dock layout file.
+///
+/// Hierarchy:
+/// 1. `KBOX_LAYOUT_FILE` environment variable (if set and non-empty)
+/// 2. `<kbox_data_dir>/layout.json`
+pub fn layout_file_path() -> PathBuf {
+    if let Ok(path) = std::env::var(KBOX_LAYOUT_FILE)
+        && !path.trim().is_empty()
+    {
+        return PathBuf::from(path);
+    }
+
+    kbox_data_dir().join("layout.json")
 }
 
 /// Returns the platform-specific daemon binary name.

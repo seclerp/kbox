@@ -10,6 +10,9 @@ pub const KBOX_DAEMON_BIN: &str = "KBOX_DAEMON_BIN";
 /// Path to the log file for kbox-daemon output.
 pub const KBOX_DAEMON_LOG: &str = "KBOX_DAEMON_LOG";
 
+/// Path to the persisted dock layout file.
+pub const KBOX_LAYOUT_FILE: &str = "KBOX_LAYOUT_FILE";
+
 /// Compile-time path to the built kbox-daemon executable.
 pub const KBOX_COMPILED_DAEMON_BIN: &str = "KBOX_COMPILED_DAEMON_BIN";
 
