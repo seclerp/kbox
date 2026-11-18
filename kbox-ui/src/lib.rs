@@ -5,6 +5,7 @@ pub mod commands;
 pub mod dispatchers;
 mod file_view;
 pub mod gpui;
+mod layout;
 mod log_panel;
 mod model;
 mod outputs_panel;
@@ -25,12 +26,13 @@ pub use source_editor::{Diagnostics, SourceEditor};
 pub use status_line::StatusLine;
 pub use workspace::Workspace;
 
-/// Initializes GPUI Kit, Tokio runtime, the kbox theme and key bindings. Call once, before opening a window.
+/// Initializes GPUI Kit, Tokio runtime, the kbox theme, panel registry and key bindings. Call once, before opening a window.
 pub fn init(cx: &mut gpui_kit::App) {
     gpui::gpui_tokio::init(cx);
     dispatchers::Dispatchers::install(cx);
     commands::CommandDispatcher::init(cx);
     gpui_kit::init(cx);
+    layout::register_panels(cx);
     theme::init(cx);
     workspace::bind_keys(cx);
 }
