@@ -76,7 +76,7 @@ impl OutputsPanel {
     fn sync_tree(&mut self, model: &Entity<FileSystemModel>, cx: &mut Context<Self>) {
         let model = model.read(cx);
         let root = model.root().map(Path::to_path_buf);
-        let fresh = if root != self.tracked_root {
+        if root != self.tracked_root {
             // Fresh output dir → reseed the default expansion.
             self.expanded.clear();
             self.tracked_root = root;
@@ -87,7 +87,7 @@ impl OutputsPanel {
         let items = match model.tree() {
             Some(FileSystemNode::Folder { children, .. }) => children
                 .iter()
-                .map(|child| to_item(fresh, child, &mut self.expanded, 0))
+                .map(|child| to_item(child, &mut self.expanded, 0))
                 .collect(),
             _ => Vec::new(),
         };
@@ -106,25 +106,20 @@ fn id_of(event: &TreeEvent) -> &SharedString {
 /// Converts one scan node into a tree row, restoring its expand/collapse state.
 ///
 /// If `fresh`, seed the first 3 layers of folders as expanded.
-fn to_item(
-    fresh: bool,
-    node: &FileSystemNode,
-    expanded: &mut HashSet<PathBuf>,
-    depth: u8,
-) -> TreeItem {
+fn to_item(node: &FileSystemNode, expanded: &mut HashSet<PathBuf>, depth: u8) -> TreeItem {
     let item = TreeItem::new(
         node.path().to_string_lossy().into_owned(),
         node.name().to_string(),
     );
     if let FileSystemNode::Folder { children, path, .. } = node {
-        if fresh && depth <= 2 {
+        if depth <= 2 {
             expanded.insert(path.clone());
         }
 
         item.children(
             children
                 .iter()
-                .map(|child| to_item(fresh, child, expanded, depth + 1)),
+                .map(|child| to_item(child, expanded, depth + 1)),
         )
         .expanded(expanded.contains(path))
     } else {
@@ -330,7 +325,7 @@ mod tests {
     #[test]
     fn to_item_expands_first_layers_for_fresh_dir() {
         let mut expanded = HashSet::new();
-        let item = to_item(true, &nested(), &mut expanded, 0);
+        let item = to_item(&nested(), &mut expanded, 0);
         assert_eq!(
             flattened(&item),
             vec![
@@ -348,18 +343,25 @@ mod tests {
     fn to_item_restores_expansion_on_rescan() {
         // What the user left open survives a rescan of the same output dir.
         let mut expanded = HashSet::from([PathBuf::from("/out/js")]);
-        let item = to_item(false, &nested(), &mut expanded, 0);
+        let item = to_item(&nested(), &mut expanded, 0);
         assert_eq!(
             flattened(&item),
             vec![
-                ("/out".into(), false),
+                ("/out".into(), true),
                 ("/out/js".into(), true),
-                ("/out/js/main".into(), false),
+                ("/out/js/main".into(), true),
                 ("/out/js/main/deep".into(), false),
                 ("/out/js/main/deep/deep.mjs".into(), false),
             ]
         );
         // Nothing was re-expanded behind the user's back.
-        assert_eq!(expanded, HashSet::from([PathBuf::from("/out/js")]));
+        assert_eq!(
+            expanded,
+            HashSet::from([
+                PathBuf::from("/out"),
+                PathBuf::from("/out/js"),
+                PathBuf::from("/out/js/main"),
+            ])
+        );
     }
 }

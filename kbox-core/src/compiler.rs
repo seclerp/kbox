@@ -1,7 +1,6 @@
-use crate::program::{KotlinFile, KotlinProgram};
+use crate::program::{KotlinProgram, parse_program};
 use anyhow::{Error, anyhow};
 use std::collections::BTreeMap;
-use std::io::BufRead;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
@@ -233,7 +232,7 @@ pub async fn compile_js(
     create_directory(&sources_dir).map_err(|e| anyhow!("Can't create sources folder: {e}"))?;
 
     let program = parse_program(&mut input_code.as_bytes())?;
-    let input_files = save_program(&sources_dir, &program)?;
+    let input_files = save_program_files(&sources_dir, &program)?;
 
     let build_dir = output_folder.join("build");
     let klib_dir = build_dir.join("klib");
@@ -271,24 +270,10 @@ pub async fn compile_js(
     })
 }
 
-// TODO: Implement MODULE and FILE directives for multi-module and multi-file compilation
-/// Parses the input source code and produces a Kotlin program model.
-fn parse_program(buffer: &mut impl BufRead) -> Result<KotlinProgram, Error> {
-    let mut program = KotlinProgram::new();
-    let mut file_contents = String::new();
-    buffer.read_to_string(&mut file_contents)?;
-    let file = KotlinFile {
-        name: "main.kt".to_string(),
-        contents: file_contents,
-    };
-    program.add_module("program".to_string(), vec![file]);
-    Ok(program)
-}
-
 /// Saves the Kotlin program model into the corresponding files in the filesystem.
 ///
 /// Returns a list of absolute paths.
-fn save_program(sources_dir: &Path, program: &KotlinProgram) -> Result<Vec<PathBuf>, Error> {
+fn save_program_files(sources_dir: &Path, program: &KotlinProgram) -> Result<Vec<PathBuf>, Error> {
     let mut kt_file_paths: Vec<PathBuf> = Vec::new();
     for module in program.modules() {
         let module_path = sources_dir.join(&module.name);
