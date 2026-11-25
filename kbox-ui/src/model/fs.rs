@@ -18,13 +18,27 @@ const DEBOUNCE: Duration = Duration::from_millis(200);
 pub struct FileSystemModel {
     root_dir: Option<PathBuf>,
     tree: Option<FileSystemNode>,
-    watcher: notify::RecommendedWatcher,
-    _pump: Task<()>,
+    /// The platform watcher and its debounce pump, created together on the
+    /// first [`Self::set_root`]. Until a root exists there is nothing to
+    /// watch, and an eager watcher would give every gpui test that builds
+    /// an [`crate::AppState`] a real OS thread — whose teardown wake fails
+    /// the deterministic test scheduler on Linux (inotify drops the watcher
+    /// callback on its own thread; FSEvents on macOS does not).
+    watch: Option<(notify::RecommendedWatcher, Task<()>)>,
 }
 
 impl FileSystemModel {
     /// Creates the model, idle until [`Self::set_root`] points it at a directory.
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(_cx: &mut Context<Self>) -> Self {
+        Self {
+            root_dir: None,
+            tree: None,
+            watch: None,
+        }
+    }
+
+    /// Creates the watcher and its debounce pump, wired by a channel.
+    fn watch_pipeline(cx: &mut Context<Self>) -> (notify::RecommendedWatcher, Task<()>) {
         // Bounded and small: while the pump waits out the debounce, ticks pile
         // up here. Dropping them is fine — any retained tick triggers the
         // same single rescan.
@@ -58,12 +72,7 @@ impl FileSystemModel {
         })
         .expect("notify creates a platform watcher");
 
-        Self {
-            root_dir: None,
-            tree: None,
-            watcher,
-            _pump: pump,
-        }
+        (watcher, pump)
     }
 
     /// Points the model at `dir`, rescans it, and keeps it in sync from here on.
@@ -72,10 +81,11 @@ impl FileSystemModel {
             self.rescan(cx);
             return;
         }
+        let watcher = &mut self.watch.get_or_insert_with(|| Self::watch_pipeline(cx)).0;
         if let Some(previous) = &self.root_dir {
-            let _ = self.watcher.unwatch(previous);
+            let _ = watcher.unwatch(previous);
         }
-        if let Err(error) = self.watcher.watch(&dir, RecursiveMode::Recursive) {
+        if let Err(error) = watcher.watch(&dir, RecursiveMode::Recursive) {
             log::warn!("failed to watch {}: {error}", dir.display());
         }
         self.root_dir = Some(dir);
