@@ -73,8 +73,14 @@ jobs:
       - name: Run Clippy Lints
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
-      - name: Run Rust Tests & Lifecycle Integration
-        run: cargo test --workspace --verbose
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@cargo-nextest
+
+      - name: Run Rust Tests (Nextest)
+        run: cargo nextest run --workspace --profile ci
+
+      - name: Run Rust Doc Tests
+        run: cargo test --doc --workspace
 
       - name: Install cargo-audit
         uses: taiki-e/install-action@cargo-audit

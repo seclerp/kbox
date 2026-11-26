@@ -1,0 +1,6 @@
+[profile.default]
+failure-output = "immediate-final"
+
+[profile.ci]
+failure-output = "immediate-final"
+junit = { path = "junit.xml" }
