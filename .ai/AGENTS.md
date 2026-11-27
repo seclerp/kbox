@@ -47,6 +47,7 @@ Kotlin daemon — from `kbox-daemon/`:
 
 These are hard requirements, not suggestions. CI enforces all of them — don't push red.
 
+- **Never write any code until explicitly asked to.**
 - Touched Rust code → **always** run `cargo fmt` from the root before finishing, and keep clippy
   warning-free (`-D warnings`).
 - Touched dependencies (`Cargo.toml`, `Cargo.lock`) → **always** run `cargo audit` first
@@ -84,6 +85,7 @@ type(scope): Summary
 
 ## Code rules
 
+- **Never write any code until explicitly asked to.**
 - **All Rust code you write must follow [rust-guidelines.md](rust-guidelines.md)** (Pragmatic Rust
   Guidelines). Read the relevant sections before writing non-trivial Rust. If your change must
   violate one, fix the code — or state the exception explicitly and why it's deliberate.
