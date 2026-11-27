@@ -15,3 +15,6 @@ pub const KBOX_COMPILED_DAEMON_BIN: &str = "KBOX_COMPILED_DAEMON_BIN";
 
 /// Path to the Kotlin repository root containing compiler sources/dist.
 pub const KOTLINC_SOURCES: &str = "KOTLINC_SOURCES";
+
+/// Path to the file containing the latest edited code snippet.
+pub const KBOX_SNIPPET_FILE: &str = "KBOX_SNIPPET_FILE";

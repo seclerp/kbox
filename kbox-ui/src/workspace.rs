@@ -16,6 +16,7 @@ use gpui_kit::component::{
     popover::Popover,
 };
 use gpui_kit::*;
+use kbox_core::snippet::{load_last_snippet, save_last_snippet};
 use kbox_core::{Compiler, js_pipeline};
 use std::collections::BTreeMap;
 
@@ -51,7 +52,11 @@ impl Workspace {
         skin.set_close_button_visible(true, cx);
         let status_line = cx.new(StatusLine::new);
 
-        let source = cx.new(|cx| SourceEditor::new("main.kt", window, cx));
+        let initial_snippet = load_last_snippet().unwrap_or_else(|error| {
+            log::error!("failed to load the last snippet on start: {error:#}");
+            None
+        });
+        let source = cx.new(|cx| SourceEditor::new("main.kt", initial_snippet, window, cx));
         let source_panel = panel_handle(source.clone());
 
         let args_editors = js_pipeline()
@@ -78,6 +83,23 @@ impl Workspace {
             area.add_panel_view(outputs, DockPlacement::Left, Some(px(256.)), window, cx);
             area.add_panel_view(log, DockPlacement::Bottom, Some(px(256.)), window, cx);
         });
+
+        cx.on_release(|this, cx| {
+            let current_snippet = this.source.read(cx).code(cx);
+            if let Err(error) = save_last_snippet(current_snippet.as_str()) {
+                log::error!("failed to save the last snippet on release: {error:#}");
+            }
+        })
+        .detach();
+
+        cx.on_app_quit(|this, cx| {
+            let current_snippet = this.source.read(cx).code(cx);
+            if let Err(error) = save_last_snippet(current_snippet.as_str()) {
+                log::error!("failed to save the last snippet on quit: {error:#}");
+            }
+            async {}
+        })
+        .detach();
 
         // Commands place file tabs through this model; give it the dock and
         // the window they must place into. There is no close event to miss —
@@ -226,6 +248,97 @@ mod tests {
         cx.run_until_parked();
         cx.update_window(window, |_, window, _| window.refresh())
             .expect("window is still open");
+        crate::dispatchers::Dispatchers::reset();
+    }
+
+    #[gpui_kit::test]
+    fn workspace_loads_last_snippet(cx: &mut TestAppContext) {
+        let _guard = crate::dispatchers::TEST_MUTEX
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().expect("tempdir");
+        let snippet_path = dir.path().join("snippet");
+        let custom_code = "fun main() {\n    println(\"from file!\")\n}";
+        std::fs::write(&snippet_path, custom_code).expect("write snippet");
+        unsafe {
+            std::env::set_var(kbox_core::env::KBOX_SNIPPET_FILE, &snippet_path);
+        }
+
+        cx.update(|cx| {
+            crate::init(cx);
+            crate::AppState::init(DaemonService::offline("test daemon unavailable"), None, cx);
+        });
+        let (_, workspace) = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| Workspace::new(window, cx))
+            })
+            .expect("open test window")
+        });
+        cx.run_until_parked();
+
+        let code = cx.read(|cx| workspace.read(cx).source.read(cx).code(cx));
+        assert_eq!(code, custom_code);
+
+        unsafe {
+            std::env::remove_var(kbox_core::env::KBOX_SNIPPET_FILE);
+        }
+        crate::dispatchers::Dispatchers::reset();
+    }
+
+    #[gpui_kit::test]
+    fn workspace_saves_snippet_on_window_close(cx: &mut TestAppContext) {
+        let _guard = crate::dispatchers::TEST_MUTEX
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().expect("tempdir");
+        let snippet_path = dir.path().join("saved_on_close_snippet");
+        unsafe {
+            std::env::set_var(kbox_core::env::KBOX_SNIPPET_FILE, &snippet_path);
+        }
+
+        cx.update(|cx| {
+            crate::init(cx);
+            crate::AppState::init(DaemonService::offline("test daemon unavailable"), None, cx);
+        });
+        let (window, workspace) = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| Workspace::new(window, cx))
+            })
+            .expect("open test window")
+        });
+        cx.run_until_parked();
+
+        let new_code = "fun savedOnExit() = 123";
+        cx.update_window(window, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.source.update(cx, |source, cx| {
+                    source.editor.update(cx, |editor, cx| {
+                        editor.replace_all(new_code, window, cx);
+                    });
+                });
+            });
+        })
+        .expect("update test window");
+        cx.run_until_parked();
+
+        assert!(
+            !snippet_path.exists(),
+            "snippet must not be saved immediately during editing"
+        );
+
+        drop(workspace);
+        cx.update_window(window, |_, window, _| {
+            window.remove_window();
+        })
+        .ok();
+        cx.run_until_parked();
+
+        let saved = std::fs::read_to_string(&snippet_path).expect("snippet file saved on close");
+        assert_eq!(saved, new_code);
+
+        unsafe {
+            std::env::remove_var(kbox_core::env::KBOX_SNIPPET_FILE);
+        }
         crate::dispatchers::Dispatchers::reset();
     }
 }

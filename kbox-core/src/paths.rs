@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::env::KBOX_DAEMON_LOG;
+use crate::env::{KBOX_DAEMON_LOG, KBOX_SNIPPET_FILE};
 
 /// Returns the base directory for kbox data (cache, logs, etc.).
 ///
@@ -57,4 +57,14 @@ pub fn current_exe_dir() -> Option<PathBuf> {
     std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+}
+
+pub fn last_snippet_file_path() -> PathBuf {
+    if let Ok(path) = std::env::var(KBOX_SNIPPET_FILE)
+        && !path.trim().is_empty()
+    {
+        return PathBuf::from(path);
+    }
+
+    kbox_data_dir().join("snippet")
 }

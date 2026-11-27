@@ -21,7 +21,7 @@ const TEMPLATE: &str = "fun main() {\n  println(\"Hello, world!\")\n}";
 
 /// The fixed SOURCE panel: the Kotlin snippet being compiled.
 pub struct SourceEditor {
-    editor: Entity<EditorState>,
+    pub(crate) editor: Entity<EditorState>,
     diagnostics: Entity<Diagnostics>,
     title: SharedString,
     _subscriptions: Vec<Subscription>,
@@ -30,6 +30,7 @@ pub struct SourceEditor {
 impl SourceEditor {
     pub fn new(
         file_name: impl Into<SharedString>,
+        initial_code: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -43,7 +44,7 @@ impl SourceEditor {
                     hard_tabs: false,
                 })
                 .soft_wrap(false)
-                .default_value(TEMPLATE)
+                .default_value(initial_code.unwrap_or(String::from(TEMPLATE)))
                 .placeholder("Enter your code here…")
         });
 
@@ -149,7 +150,7 @@ mod tests {
         cx.update(crate::init);
         let (window, source) = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-                cx.new(|cx| SourceEditor::new("main.kt", window, cx))
+                cx.new(|cx| SourceEditor::new("main.kt", None, window, cx))
             })
             .expect("open test window")
         });
