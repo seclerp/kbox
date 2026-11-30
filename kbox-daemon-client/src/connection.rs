@@ -58,22 +58,18 @@ mod tests {
         );
 
         // Verify gRPC communication responds with expected validation error on empty request
-        let compile_response = connection
-            .client
-            .compile(CompileRequest {
-                compiler: 0,
-                compiler_version: None,
-                args: vec![],
-                cwd: ".".to_string(),
-                inputs: vec![],
-                output_dir: String::new(),
-            })
-            .await;
+        let compile_response = connection.client.compile(CompileRequest::default()).await;
 
         match compile_response {
             Err(status) => {
                 assert_eq!(status.code(), tonic::Code::InvalidArgument);
-                assert!(status.message().contains("from_sources must be specified"));
+                assert!(
+                    status
+                        .message()
+                        .contains("compiler_target must be specified"),
+                    "unexpected status message: {}",
+                    status.message()
+                );
             }
             Ok(_) => panic!("Expected InvalidArgument error for empty compiler request"),
         }

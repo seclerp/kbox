@@ -30,11 +30,10 @@ class DaemonServerTest {
         try {
             val stub = DaemonServiceGrpcKt.DaemonServiceCoroutineStub(channel)
             val ex = assertFailsWith<StatusException> {
-                stub.compile(compileRequest {
-                    fromRelease = "2.1.0"
-                })
+                stub.compile(compileRequest {})
             }
-            assertEquals(io.grpc.Status.Code.UNIMPLEMENTED, ex.status.code)
+            assertEquals(io.grpc.Status.Code.INVALID_ARGUMENT, ex.status.code)
+            assertEquals("compiler_target must be specified", ex.status.description)
         } finally {
             channel.shutdownNow()
             channel.awaitTermination(5, TimeUnit.SECONDS)

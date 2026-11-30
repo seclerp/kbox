@@ -14,22 +14,12 @@ service DaemonService {
 //
 // Compilation
 
-enum Compiler {
-  COMPILER_UNSPECIFIED = 0;
-  KT_TO_JS_KLIB = 1;
-  KLIB_TO_JS    = 2;
-}
-
 message CompileRequest {
-  Compiler compiler = 1;
-  oneof compiler_version {
-    string from_sources = 2;
-    string from_release = 3;
-  }
-  repeated string args = 4;
-  string cwd = 5;
-  repeated string inputs = 6;
-  string output_dir = 7;
+  CompilerTarget compiler_target = 1;
+  repeated string compiler_jar_files = 2;
+  repeated string args = 3;
+  string cwd = 4;
+  string output_dir = 5;
 }
 
 message CompileResponse {
@@ -56,6 +46,11 @@ enum DiagnosticSeverity {
   DIAGNOSTIC_SEVERITY_LOGGING = 6;
   DIAGNOSTIC_SEVERITY_OUTPUT = 7;
   DIAGNOSTIC_SEVERITY_OTHER = 8;
+}
+
+enum CompilerTarget {
+  COMPILER_TARGET_UNSPECIFIED = 0;
+  COMPILER_TARGET_JS = 1;
 }
 
 message DiagnosticLocation {

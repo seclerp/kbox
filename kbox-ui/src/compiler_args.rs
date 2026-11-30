@@ -13,8 +13,8 @@ pub fn parse_args(text: &str) -> Vec<String> {
 /// Presentation label of a pipeline stage.
 pub fn stage_label(stage: Compiler) -> &'static str {
     match stage {
-        Compiler::KtToJsKlib => "Kotlin → JS klib",
-        Compiler::KlibToJs => "Klib → JS",
+        Compiler::JsPhase1 => "Kotlin → JS klib",
+        Compiler::JsPhase2 => "Klib → JS",
     }
 }
 

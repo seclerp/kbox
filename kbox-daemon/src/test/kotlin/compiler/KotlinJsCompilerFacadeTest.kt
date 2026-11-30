@@ -1,5 +1,6 @@
 package dev.kbox.daemon.compiler
 
+import dev.kbox.daemon.assumeLocalKotlinDist
 import dev.kbox.daemon.createLocalSnapshotJsCompiler
 import java.io.File
 import kotlin.test.Test
@@ -11,11 +12,9 @@ import kotlin.test.assertTrue
 class KotlinJsCompilerFacadeTest {
     @Test
     fun testCompileErrorsCollected() {
-        val monorepoDir = File("/Users/seclerp/Work/kotlin/kotlin-swc-box-tests")
-        if (!monorepoDir.exists()) return
+        val dist = assumeLocalKotlinDist()
 
-        val root = KotlinMonorepoRoot(monorepoDir)
-        createLocalSnapshotJsCompiler(root).use { compiler ->
+        createLocalSnapshotJsCompiler(dist.kotlincJarFiles).use { compiler ->
             val tempDir = kotlin.io.path.createTempDirectory("kbox-test-errors").toFile()
             try {
                 val testFile = File(tempDir, "test.kt")
@@ -24,12 +23,15 @@ class KotlinJsCompilerFacadeTest {
                 val outDir = File(tempDir, "out")
                 outDir.mkdirs()
 
-                val args = buildModeArguments(
-                    CompilationMode.KT_TO_JS_KLIB,
-                    listOf(testFile),
-                    outDir,
-                    root.jsStdlibFile,
-                    listOf("-ir-output-name", testFile.nameWithoutExtension)
+                val args = listOf(
+                    testFile.absolutePath,
+                    "-Xir-produce-klib-dir",
+                    "-libraries",
+                    dist.jsStdlibFile.absolutePath,
+                    "-ir-output-dir",
+                    outDir.absolutePath,
+                    "-ir-output-name",
+                    testFile.nameWithoutExtension
                 )
                 val result = compiler.compile(args)
 
@@ -55,11 +57,9 @@ class KotlinJsCompilerFacadeTest {
 
     @Test
     fun testCompileSuccess() {
-        val monorepoDir = File("/Users/seclerp/Work/kotlin/kotlin-swc-box-tests")
-        if (!monorepoDir.exists()) return
+        val dist = assumeLocalKotlinDist()
 
-        val root = KotlinMonorepoRoot(monorepoDir)
-        createLocalSnapshotJsCompiler(root).use { compiler ->
+        createLocalSnapshotJsCompiler(dist.kotlincJarFiles).use { compiler ->
             val tempDir = kotlin.io.path.createTempDirectory("kbox-test-success").toFile()
             try {
                 val testFile = File(tempDir, "test.kt")
@@ -68,12 +68,15 @@ class KotlinJsCompilerFacadeTest {
                 val outDir = File(tempDir, "out")
                 outDir.mkdirs()
 
-                val args = buildModeArguments(
-                    CompilationMode.KT_TO_JS_KLIB,
-                    listOf(testFile),
-                    outDir,
-                    root.jsStdlibFile,
-                    listOf("-ir-output-name", testFile.nameWithoutExtension)
+                val args = listOf(
+                    testFile.absolutePath,
+                    "-Xir-produce-klib-dir",
+                    "-libraries",
+                    dist.jsStdlibFile.absolutePath,
+                    "-ir-output-dir",
+                    outDir.absolutePath,
+                    "-ir-output-name",
+                    testFile.nameWithoutExtension
                 )
                 val result = compiler.compile(args)
 
@@ -88,11 +91,9 @@ class KotlinJsCompilerFacadeTest {
 
     @Test
     fun testCompileWarningsCollected() {
-        val monorepoDir = File("/Users/seclerp/Work/kotlin/kotlin-swc-box-tests")
-        if (!monorepoDir.exists()) return
+        val dist = assumeLocalKotlinDist()
 
-        val root = KotlinMonorepoRoot(monorepoDir)
-        createLocalSnapshotJsCompiler(root).use { compiler ->
+        createLocalSnapshotJsCompiler(dist.kotlincJarFiles).use { compiler ->
             val tempDir = kotlin.io.path.createTempDirectory("kbox-test-warnings").toFile()
             try {
                 val testFile = File(tempDir, "test.kt")
@@ -101,12 +102,15 @@ class KotlinJsCompilerFacadeTest {
                 val outDir = File(tempDir, "out")
                 outDir.mkdirs()
 
-                val args = buildModeArguments(
-                    CompilationMode.KT_TO_JS_KLIB,
-                    listOf(testFile),
-                    outDir,
-                    root.jsStdlibFile,
-                    listOf("-ir-output-name", testFile.nameWithoutExtension)
+                val args = listOf(
+                    testFile.absolutePath,
+                    "-Xir-produce-klib-dir",
+                    "-libraries",
+                    dist.jsStdlibFile.absolutePath,
+                    "-ir-output-dir",
+                    outDir.absolutePath,
+                    "-ir-output-name",
+                    testFile.nameWithoutExtension
                 )
                 val result = compiler.compile(args)
 
@@ -125,11 +129,9 @@ class KotlinJsCompilerFacadeTest {
 
     @Test
     fun testInvalidArgumentsDiagnostics() {
-        val monorepoDir = File("/Users/seclerp/Work/kotlin/kotlin-swc-box-tests")
-        if (!monorepoDir.exists()) return
+        val dist = assumeLocalKotlinDist()
 
-        val root = KotlinMonorepoRoot(monorepoDir)
-        createLocalSnapshotJsCompiler(root).use { compiler ->
+        createLocalSnapshotJsCompiler(dist.kotlincJarFiles).use { compiler ->
             val result = compiler.compile(listOf("-non-existent-compiler-argument-12345"))
             assertFalse(result.isSuccess)
             assertTrue(result.hasErrors)

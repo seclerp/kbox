@@ -141,7 +141,7 @@ impl DaemonService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kbox_core::Compiler;
+    use kbox_core::CompilerTarget;
     use kbox_core::compiler::{CompileRequest, CompilerExecutor};
 
     #[tokio::test]
@@ -163,21 +163,22 @@ mod tests {
             }
         };
 
-        // Domain request without a compiler version: the daemon rejects it with InvalidArgument
+        // Domain request without compiler JAR files: the daemon rejects it with InvalidArgument
         let result = client
             .compile(CompileRequest {
-                compiler: Compiler::KtToJsKlib,
-                compiler_version: None,
+                compiler_target: CompilerTarget::Js,
+                compiler_jar_files: vec![],
                 args: vec![],
-                cwd: ".".to_string(),
-                inputs: vec![],
+                cwd: String::new(),
                 output_dir: String::new(),
             })
             .await;
 
-        let error = result.expect_err("Expected an error for a request without compiler version");
+        let error = result.expect_err("Expected an error for a request without compiler JAR files");
         assert!(
-            error.to_string().contains("from_sources must be specified"),
+            error
+                .to_string()
+                .contains("compiler_jar_files must not be empty"),
             "unexpected error: {error}"
         );
 

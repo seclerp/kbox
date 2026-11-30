@@ -4,11 +4,10 @@ use std::path::PathBuf;
 
 use crate::proto::CompileRequest as ProtoCompileRequest;
 use crate::proto::CompileResponse as ProtoCompileResponse;
-use crate::proto::Compiler as ProtoCompiler;
 use crate::proto::CompilerDiagnostic as ProtoCompilerDiagnostic;
+use crate::proto::CompilerTarget as ProtoCompilerTarget;
 use crate::proto::DiagnosticLocation as ProtoDiagnosticLocation;
 use crate::proto::DiagnosticSeverity as ProtoDiagnosticSeverity;
-use crate::proto::compile_request::CompilerVersion as ProtoCompilerVersion;
 
 tonic::include_proto!("dev.kbox.daemon");
 
@@ -69,11 +68,10 @@ impl From<ProtoCompileResponse> for kbox_core::CompileResponse {
     }
 }
 
-impl From<kbox_core::Compiler> for ProtoCompiler {
-    fn from(value: kbox_core::Compiler) -> Self {
+impl From<kbox_core::CompilerTarget> for ProtoCompilerTarget {
+    fn from(value: kbox_core::CompilerTarget) -> Self {
         match value {
-            kbox_core::Compiler::KtToJsKlib => ProtoCompiler::KtToJsKlib,
-            kbox_core::Compiler::KlibToJs => ProtoCompiler::KlibToJs,
+            kbox_core::CompilerTarget::Js => ProtoCompilerTarget::Js,
         }
     }
 }
@@ -81,13 +79,10 @@ impl From<kbox_core::Compiler> for ProtoCompiler {
 impl From<kbox_core::compiler::CompileRequest> for ProtoCompileRequest {
     fn from(request: kbox_core::compiler::CompileRequest) -> Self {
         Self {
-            compiler: ProtoCompiler::from(request.compiler) as i32,
-            compiler_version: request
-                .compiler_version
-                .map(ProtoCompilerVersion::FromSources),
+            compiler_target: ProtoCompilerTarget::from(request.compiler_target).into(),
+            compiler_jar_files: request.compiler_jar_files,
             args: request.args,
             cwd: request.cwd,
-            inputs: request.inputs,
             output_dir: request.output_dir,
         }
     }
@@ -100,17 +95,20 @@ mod tests {
     #[test]
     fn test_proto_structs() {
         let req = ProtoCompileRequest {
-            compiler: ProtoCompiler::KtToJsKlib as i32,
-            compiler_version: Some(ProtoCompilerVersion::FromRelease("2.1.0".to_string())),
+            compiler_target: ProtoCompilerTarget::Js.into(),
+            compiler_jar_files: vec!["/tmp/kotlinc/lib/kotlin-compiler.jar".to_string()],
             args: vec!["-Xir-produce-js".to_string()],
             cwd: "/tmp".to_string(),
-            inputs: vec!["/tmp/main.kt".to_string()],
             output_dir: "/tmp/out".to_string(),
         };
 
+        assert_eq!(req.compiler_target, ProtoCompilerTarget::Js as i32);
+        assert_eq!(
+            req.compiler_jar_files,
+            vec!["/tmp/kotlinc/lib/kotlin-compiler.jar"]
+        );
         assert_eq!(req.cwd, "/tmp");
         assert_eq!(req.args, vec!["-Xir-produce-js"]);
-        assert_eq!(req.inputs, vec!["/tmp/main.kt"]);
         assert_eq!(req.output_dir, "/tmp/out");
     }
 
@@ -157,23 +155,21 @@ mod tests {
     #[test]
     fn test_from_domain_compile_request() {
         let request = kbox_core::compiler::CompileRequest {
-            compiler: kbox_core::Compiler::KlibToJs,
-            compiler_version: Some("2.1.0".to_string()),
+            compiler_target: kbox_core::CompilerTarget::Js,
+            compiler_jar_files: vec!["/tmp/kotlinc/lib/kotlin-compiler.jar".to_string()],
             args: vec!["-ir-output-name".to_string(), "main".to_string()],
             cwd: "/tmp".to_string(),
-            inputs: vec!["/tmp/build/klib".to_string()],
             output_dir: "/tmp/build/js".to_string(),
         };
 
         let proto = ProtoCompileRequest::from(request);
-        assert_eq!(proto.compiler, ProtoCompiler::KlibToJs as i32);
+        assert_eq!(proto.compiler_target, ProtoCompilerTarget::Js as i32);
         assert_eq!(
-            proto.compiler_version,
-            Some(ProtoCompilerVersion::FromSources("2.1.0".to_string()))
+            proto.compiler_jar_files,
+            vec!["/tmp/kotlinc/lib/kotlin-compiler.jar"]
         );
         assert_eq!(proto.args, vec!["-ir-output-name", "main"]);
         assert_eq!(proto.cwd, "/tmp");
-        assert_eq!(proto.inputs, vec!["/tmp/build/klib"]);
         assert_eq!(proto.output_dir, "/tmp/build/js");
     }
 }

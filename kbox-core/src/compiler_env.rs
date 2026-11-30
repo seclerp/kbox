@@ -10,6 +10,14 @@ pub struct CompilerEnvironment {
 }
 
 impl CompilerEnvironment {
+    #[cfg(test)]
+    pub(crate) fn new(jar_files: Vec<PathBuf>, js_stdlib_file: PathBuf) -> Self {
+        Self {
+            jar_files,
+            js_stdlib_file,
+        }
+    }
+
     pub fn jar_files(&self) -> &[PathBuf] {
         self.jar_files.as_slice()
     }
