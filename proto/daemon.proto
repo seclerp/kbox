@@ -8,6 +8,7 @@ option java_outer_classname = "DaemonProto";
 
 service DaemonService {
   rpc Compile(CompileRequest) returns (CompileResponse);
+  rpc FetchCompilerArgs(CompilerArgsRequest) returns (CompilerArgsResponse);
   rpc SubscribeLogs(LogsRequest) returns (stream LogMessage);
 }
 
@@ -46,6 +47,23 @@ enum DiagnosticSeverity {
   DIAGNOSTIC_SEVERITY_LOGGING = 6;
   DIAGNOSTIC_SEVERITY_OUTPUT = 7;
   DIAGNOSTIC_SEVERITY_OTHER = 8;
+}
+
+message CompilerArgsRequest {
+  CompilerTarget target = 1;
+  oneof compiler_version {
+    string from_sources = 2;
+    string from_release = 3;
+  }
+}
+
+message CompilerArgsResponse {
+  repeated CompilerArgInfo args = 1;
+}
+
+message CompilerArgInfo {
+  string flag = 1;
+  string description = 2;
 }
 
 enum CompilerTarget {
