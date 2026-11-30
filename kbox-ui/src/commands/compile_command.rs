@@ -1,10 +1,12 @@
 use super::Command;
 use crate::AppState;
+use crate::model::FileSystemModel;
 use crate::model::log::LogModel;
 use anyhow::Error;
 use async_trait::async_trait;
-use gpui_kit::{AsyncApp, Context};
-use kbox_core::{CompileResponse, Compiler, compile_js};
+use gpui_kit::{AsyncApp, Context, Entity};
+use kbox_core::{CompileResponse, Compiler, PipelineResponse, compile_js};
+use kbox_daemon_client::service::DaemonService;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use tempfile::tempdir;
@@ -16,14 +18,40 @@ pub struct CompileCommand {
     pub args: BTreeMap<Compiler, Vec<String>>,
 }
 
+impl CompileCommand {
+    async fn run_pipeline(
+        &self,
+        service: &DaemonService,
+        file_system: &Entity<FileSystemModel>,
+        kotlinc_sources: Option<String>,
+        cx: &mut AsyncApp,
+    ) -> Result<(PipelineResponse, PathBuf), Error> {
+        let output_dir = allocate_dir()?;
+
+        // Point the OUTPUTS tree at the new dir before compiling, so
+        // artifacts appear in it as they are written.
+        file_system.update(cx, |file_system, cx| {
+            file_system.set_root(output_dir.clone(), cx);
+        });
+
+        let pipeline_result = compile_js(
+            service,
+            kotlinc_sources,
+            self.code.clone(),
+            &output_dir,
+            &self.args,
+        )
+        .await?;
+
+        Ok((pipeline_result, output_dir))
+    }
+}
+
 #[async_trait(?Send)]
 impl Command for CompileCommand {
-    async fn execute(&self, _cx: &mut AsyncApp) {
-        let code = self.code.clone();
-        let output_dir = allocate_dir().expect("temp directory");
-
+    async fn execute(&self, cx: &mut AsyncApp) -> Result<(), Error> {
         let (service, logs, file_system, kotlinc_sources) =
-            _cx.read_global(|state: &AppState, cx| {
+            cx.read_global(|state: &AppState, cx| {
                 (
                     state.daemon.read(cx).service().clone(),
                     state.logs.clone(),
@@ -35,27 +63,31 @@ impl Command for CompileCommand {
                 )
             });
 
-        // Point the OUTPUTS tree at the new dir before compiling, so
-        // artifacts appear in it as they are written.
-        file_system.update(_cx, |file_system, cx| {
-            file_system.set_root(output_dir.clone(), cx);
-        });
-
-        logs.update(_cx, |logs, cx| {
+        logs.update(cx, |logs, cx| {
             logs.clear(cx);
             logs.info("Starting Kotlin/JS compilation…", cx);
         });
 
-        let pipeline_result = compile_js(&service, kotlinc_sources, code, &output_dir, &self.args)
+        match self
+            .run_pipeline(&service, &file_system, kotlinc_sources, cx)
             .await
-            .unwrap();
-
-        logs.update(_cx, |logs, cx| {
-            report_response(logs, pipeline_result.klib, "klib", &output_dir, cx);
-            if let Some(js) = pipeline_result.js {
-                report_response(logs, js, "js", &output_dir, cx);
+        {
+            Ok((pipeline_result, output_dir)) => {
+                logs.update(cx, |logs, cx| {
+                    report_response(logs, pipeline_result.klib, "klib", &output_dir, cx);
+                    if let Some(js) = pipeline_result.js {
+                        report_response(logs, js, "js", &output_dir, cx);
+                    }
+                });
+                Ok(())
             }
-        });
+            Err(error) => {
+                logs.update(cx, |logs, cx| {
+                    logs.error(format!("{error:#}"), cx);
+                });
+                Err(error)
+            }
+        }
     }
 }
 
@@ -79,12 +111,9 @@ fn report_response(
     }
 
     logs.info(
-        format!(
-            "Output is available here '{}'",
-            output_dir.to_str().unwrap()
-        ),
+        format!("Output is available here '{}'", output_dir.display()),
         cx,
-    )
+    );
 }
 
 fn allocate_dir() -> Result<PathBuf, Error> {

@@ -1,7 +1,7 @@
-use std::path::PathBuf;
-
+use anyhow::Error;
 use async_trait::async_trait;
 use gpui_kit::AsyncApp;
+use std::path::PathBuf;
 
 use super::Command;
 use crate::AppState;
@@ -19,7 +19,7 @@ pub struct OpenFileCommand {
 
 #[async_trait(?Send)]
 impl Command for OpenFileCommand {
-    async fn execute(&self, cx: &mut AsyncApp) {
+    async fn execute(&self, cx: &mut AsyncApp) -> Result<(), Error> {
         let (open_documents, window) = cx.read_global(|state: &AppState, cx| {
             let open_documents = state.open_documents.clone();
             (open_documents.clone(), open_documents.read(cx).window())
@@ -32,12 +32,12 @@ impl Command for OpenFileCommand {
                 "OpenFileCommand before the workspace attached: {}",
                 self.path.display()
             );
-            return;
+            return Ok(());
         };
 
         if !self.path.is_file() {
             log::warn!("OpenFileCommand on a non-file: {}", self.path.display());
-            return;
+            return Ok(());
         }
 
         let content = match std::fs::read(&self.path) {
@@ -54,5 +54,7 @@ impl Command for OpenFileCommand {
                 documents.open(path, content, window, cx)
             })
         });
+
+        Ok(())
     }
 }

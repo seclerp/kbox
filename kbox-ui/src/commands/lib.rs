@@ -1,3 +1,4 @@
+use anyhow::Error;
 use async_trait::async_trait;
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedSender;
@@ -7,7 +8,7 @@ use gpui_kit::{App, AsyncApp, Global, Task};
 #[async_trait(?Send)]
 pub trait Command {
     /// Executes the command asynchronously on the GPUI main thread.
-    async fn execute(&self, cx: &mut AsyncApp);
+    async fn execute(&self, cx: &mut AsyncApp) -> Result<(), Error>;
 }
 
 /// A serial, FIFO command queue drained on the GPUI main thread.
@@ -29,7 +30,9 @@ impl CommandDispatcher {
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<Box<dyn Command>>();
         let worker = cx.spawn(async move |cx| {
             while let Some(command) = rx.next().await {
-                command.execute(cx).await;
+                if let Err(error) = command.execute(cx).await {
+                    log::error!("{error}");
+                }
             }
         });
         cx.set_global(Self {
@@ -54,6 +57,7 @@ impl CommandDispatcher {
 mod tests {
     use super::CommandDispatcher;
     use crate::Command;
+    use anyhow::{Error, anyhow};
     use async_trait::async_trait;
     use gpui_kit::{AsyncApp, TestAppContext};
     use std::{cell::RefCell, rc::Rc};
@@ -66,10 +70,25 @@ mod tests {
 
     #[async_trait(?Send)]
     impl Command for ProbeCommand {
-        async fn execute(&self, _cx: &mut AsyncApp) {
+        async fn execute(&self, _cx: &mut AsyncApp) -> Result<(), Error> {
             self.log.borrow_mut().push(format!("{}:start", self.name));
             yield_once().await;
             self.log.borrow_mut().push(format!("{}:end", self.name));
+            Ok(())
+        }
+    }
+
+    struct FailingCommand {
+        name: &'static str,
+        log: Rc<RefCell<Vec<String>>>,
+    }
+
+    #[async_trait(?Send)]
+    impl Command for FailingCommand {
+        async fn execute(&self, _cx: &mut AsyncApp) -> Result<(), Error> {
+            self.log.borrow_mut().push(format!("{}:fail", self.name));
+            yield_once().await;
+            Err(anyhow!("command failed"))
         }
     }
 
@@ -137,5 +156,31 @@ mod tests {
                 "third:end",
             ]
         );
+    }
+
+    #[gpui_kit::test]
+    fn continues_draining_after_failed_command(cx: &mut TestAppContext) {
+        cx.update(CommandDispatcher::init);
+        let log = Rc::new(RefCell::new(Vec::new()));
+
+        cx.update(|cx| {
+            CommandDispatcher::dispatch(
+                FailingCommand {
+                    name: "first",
+                    log: log.clone(),
+                },
+                cx,
+            );
+            CommandDispatcher::dispatch(
+                ProbeCommand {
+                    name: "second",
+                    log: log.clone(),
+                },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+
+        assert_eq!(*log.borrow(), ["first:fail", "second:start", "second:end"]);
     }
 }
