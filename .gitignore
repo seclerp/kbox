@@ -31,6 +31,9 @@
 /build/
 /.kotlin/
 
+# IJ output for some reason
+/out/
+
 # macOS
 .DS_Store
 
