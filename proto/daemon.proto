@@ -51,10 +51,10 @@ enum DiagnosticSeverity {
 
 message CompilerArgsRequest {
   CompilerTarget target = 1;
-  oneof compiler_version {
-    string from_sources = 2;
-    string from_release = 3;
-  }
+  reserved 2, 3;
+  reserved "from_sources", "from_release";
+  repeated string compiler_jar_files = 4;
+  string cwd = 5;
 }
 
 message CompilerArgsResponse {
@@ -64,6 +64,29 @@ message CompilerArgsResponse {
 message CompilerArgInfo {
   string flag = 1;
   string description = 2;
+  optional string short_name = 3;
+  optional string deprecated_name = 4;
+  optional string value_description = 5;
+  optional string delimiter = 6;
+  bool is_obsolete = 7;
+  CompilerArgValueType value_type = 8;
+  CompilerArgCategory category = 9;
+  optional string default_value = 10;
+}
+
+enum CompilerArgValueType {
+  COMPILER_ARG_VALUE_TYPE_UNSPECIFIED = 0;
+  COMPILER_ARG_VALUE_TYPE_BOOLEAN = 1;
+  COMPILER_ARG_VALUE_TYPE_STRING = 2;
+  COMPILER_ARG_VALUE_TYPE_STRING_ARRAY = 3;
+  COMPILER_ARG_VALUE_TYPE_OTHER = 4;
+}
+
+enum CompilerArgCategory {
+  COMPILER_ARG_CATEGORY_UNSPECIFIED = 0;
+  COMPILER_ARG_CATEGORY_STANDARD = 1;  // -flag
+  COMPILER_ARG_CATEGORY_ADVANCED = 2;  // -X...
+  COMPILER_ARG_CATEGORY_INTERNAL = 3;  // -XX...
 }
 
 enum CompilerTarget {
