@@ -1,12 +1,16 @@
 package dev.kbox.daemon.grpc
 
 import dev.kbox.daemon.assumeLocalKotlinDist
+import dev.kbox.daemon.fakeCompilerJar
+import dev.kbox.daemon.proto.CompilerArgCategory
+import dev.kbox.daemon.proto.CompilerArgValueType
 import dev.kbox.daemon.proto.CompilerTarget
 import dev.kbox.daemon.proto.DaemonServiceGrpcKt
 import dev.kbox.daemon.proto.DiagnosticSeverity
 import dev.kbox.daemon.proto.LogLevel
 import dev.kbox.daemon.proto.LogMessage
 import dev.kbox.daemon.proto.compileRequest
+import dev.kbox.daemon.proto.compilerArgsRequest
 import dev.kbox.daemon.proto.logsRequest
 import io.grpc.Status
 import io.grpc.StatusException
@@ -25,6 +29,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -169,6 +174,119 @@ class DaemonServiceTest {
             assertEquals("args must not be empty", ex.status.description)
         } finally {
             tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testFetchCompilerArgsUnspecifiedTarget() = runBlocking {
+        val ex = assertFailsWith<StatusException> {
+            stub.fetchCompilerArgs(compilerArgsRequest {
+                target = CompilerTarget.COMPILER_TARGET_UNSPECIFIED
+                compilerJarFiles.add("/tmp/compiler.jar")
+            })
+        }
+        assertEquals(Status.Code.INVALID_ARGUMENT, ex.status.code)
+        assertEquals("target must be specified", ex.status.description)
+    }
+
+    @Test
+    fun testFetchCompilerArgsEmptyCompilerJarFiles() = runBlocking {
+        val ex = assertFailsWith<StatusException> {
+            stub.fetchCompilerArgs(compilerArgsRequest {
+                target = CompilerTarget.COMPILER_TARGET_JS
+            })
+        }
+        assertEquals(Status.Code.INVALID_ARGUMENT, ex.status.code)
+        assertEquals("compiler_jar_files must not be empty", ex.status.description)
+    }
+
+    @Test
+    fun testFetchCompilerArgsMissingCompilerJarFile() = runBlocking {
+        val tempDir = kotlin.io.path.createTempDirectory("kbox-test-args-missing-jar").toFile()
+        try {
+            val missingJar = File(tempDir, "missing-compiler.jar")
+            val ex = assertFailsWith<StatusException> {
+                stub.fetchCompilerArgs(compilerArgsRequest {
+                    target = CompilerTarget.COMPILER_TARGET_JS
+                    compilerJarFiles.add(missingJar.absolutePath)
+                })
+            }
+            assertEquals(Status.Code.INVALID_ARGUMENT, ex.status.code)
+            assertTrue(
+                ex.status.description?.startsWith("Compiler JAR file does not exist:") == true,
+                "Unexpected description: ${ex.status.description}"
+            )
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testFetchCompilerArgsRelativeEmptyJarFailsInternally() = runBlocking {
+        val tempDir = kotlin.io.path.createTempDirectory("kbox-test-args-empty-jar").toFile()
+        try {
+            val libsDir = File(tempDir, "libs").apply { mkdirs() }
+            File(libsDir, "dummy compiler.jar").createNewFile()
+
+            val ex = assertFailsWith<StatusException> {
+                stub.fetchCompilerArgs(compilerArgsRequest {
+                    target = CompilerTarget.COMPILER_TARGET_JS
+                    cwd = tempDir.absolutePath
+                    compilerJarFiles.add("libs/dummy compiler.jar")
+                })
+            }
+            // Relative JAR path resolved against cwd and passed validation;
+            // the empty JAR has no compiler arguments classes.
+            assertEquals(Status.Code.INTERNAL, ex.status.code)
+            assertTrue(
+                ex.status.description?.startsWith("Failed to fetch compiler arguments") == true,
+                "Unexpected description: ${ex.status.description}"
+            )
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testFetchCompilerArgsFromFakeCompiler() = runBlocking {
+        val tempDir = kotlin.io.path.createTempDirectory("kbox-test-args-fake-compiler")
+        try {
+            val jars = fakeCompilerJar(tempDir)
+            val response = stub.fetchCompilerArgs(compilerArgsRequest {
+                target = CompilerTarget.COMPILER_TARGET_JS
+                compilerJarFiles.addAll(jars.map { it.toAbsolutePath().toString() })
+            })
+
+            val flags = response.argsList.map { it.flag }
+            assertEquals(flags.sorted(), flags)
+            assertEquals(flags.distinct(), flags)
+            val byFlag = response.argsList.associateBy { it.flag }
+
+            val target = byFlag.getValue("-target")
+            assertEquals("Generate JS files for the specified ECMA version.", target.description)
+            assertEquals(CompilerArgValueType.COMPILER_ARG_VALUE_TYPE_STRING, target.valueType)
+            assertEquals(CompilerArgCategory.COMPILER_ARG_CATEGORY_STANDARD, target.category)
+            assertEquals("{ es5, es2015 }", target.valueDescription)
+            assertEquals("es5", target.defaultValue)
+            assertFalse(target.hasShortName())
+
+            val help = byFlag.getValue("-help")
+            assertEquals("-h", help.shortName)
+            assertEquals(CompilerArgValueType.COMPILER_ARG_VALUE_TYPE_BOOLEAN, help.valueType)
+
+            val perModule = byFlag.getValue("-Xir-per-module")
+            assertEquals(CompilerArgCategory.COMPILER_ARG_CATEGORY_ADVANCED, perModule.category)
+
+            val language = byFlag.getValue("-XXLanguage")
+            assertEquals(CompilerArgCategory.COMPILER_ARG_CATEGORY_INTERNAL, language.category)
+            assertEquals(CompilerArgValueType.COMPILER_ARG_VALUE_TYPE_STRING_ARRAY, language.valueType)
+            assertFalse(language.hasDefaultValue())
+
+            assertTrue(byFlag.getValue("-Xuse-k2").isObsolete)
+            assertEquals("-Xopt-in", byFlag.getValue("-opt-in").deprecatedName)
+            assertFalse(byFlag.getValue("-ir-output-name").hasDelimiter())
+        } finally {
+            tempDir.toFile().deleteRecursively()
         }
     }
 
