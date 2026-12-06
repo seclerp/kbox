@@ -3,7 +3,7 @@ use std::rc::Rc;
 use crate::compiler_args::{parse_args, stage_label};
 use crate::log_panel::LogPanel;
 use crate::outputs_panel::OutputsPanel;
-use crate::source_editor::SourceEditor;
+use crate::source_editor::SourceEditorPanel;
 use crate::status_line::StatusLine;
 use crate::{AppState, CommandDispatcher, CompileCommand};
 use gpui_kit::base::v_flex;
@@ -35,7 +35,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
 /// SOURCE and log panels.
 pub struct Workspace {
     dock_area: Entity<DockArea>,
-    source: Entity<SourceEditor>,
+    source: Entity<SourceEditorPanel>,
     /// Per-stage compiler args editors, keyed by pipeline stage. The editor
     /// text is the session's args: it survives popup reopen, discarded on exit.
     args_editors: BTreeMap<Compiler, Entity<TextareaState>>,
@@ -56,7 +56,7 @@ impl Workspace {
             log::error!("failed to load the last snippet on start: {error:#}");
             None
         });
-        let source = cx.new(|cx| SourceEditor::new(initial_snippet, window, cx));
+        let source = cx.new(|cx| SourceEditorPanel::new(initial_snippet, window, cx));
         let source_panel = panel_handle(source.clone());
 
         let args_editors = js_pipeline()

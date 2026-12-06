@@ -22,7 +22,7 @@ pub use file_view::{Content, FileView};
 pub use log_panel::LogPanel;
 pub use model::{DaemonModel, OpenDocumentsModel};
 pub use outputs_panel::OutputsPanel;
-pub use source_editor::{Diagnostics, SourceEditor};
+pub use source_editor::{Diagnostics, SourceEditorPanel};
 pub use status_line::StatusLine;
 pub use workspace::Workspace;
 

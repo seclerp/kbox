@@ -1,5 +1,6 @@
 mod diagnostics;
 
+pub use diagnostics::Diagnostics;
 use gpui_kit::base::{dock::Panel as BasePanel, dock::PanelEvent, h_flex};
 use gpui_kit::component::{
     ActiveTheme as _,
@@ -8,8 +9,6 @@ use gpui_kit::component::{
     input::{Editor, EditorState, TabSize},
 };
 use gpui_kit::*;
-
-pub use diagnostics::Diagnostics;
 
 use crate::theme;
 
@@ -20,19 +19,15 @@ const FIXED_TAB_GLYPH_SIZE: Rems = Rems(9. / 16.);
 const TEMPLATE: &str = "fun main() {\n  println(\"Hello, world!\")\n}";
 
 /// The fixed SOURCE panel: the Kotlin snippet being compiled.
-pub struct SourceEditor {
+pub struct SourceEditorPanel {
     pub(crate) editor: Entity<EditorState>,
     diagnostics: Entity<Diagnostics>,
     title: SharedString,
     _subscriptions: Vec<Subscription>,
 }
 
-impl SourceEditor {
-    pub fn new(
-        initial_code: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+impl SourceEditorPanel {
+    pub fn new(initial_code: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(Language::Kotlin.name().to_string())
@@ -84,15 +79,15 @@ impl SourceEditor {
     }
 }
 
-impl EventEmitter<PanelEvent> for SourceEditor {}
+impl EventEmitter<PanelEvent> for SourceEditorPanel {}
 
-impl Focusable for SourceEditor {
+impl Focusable for SourceEditorPanel {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.editor.read(cx).focus_handle(cx)
     }
 }
 
-impl BasePanel for SourceEditor {
+impl BasePanel for SourceEditorPanel {
     fn panel_name(&self) -> &'static str {
         "SourceEditor"
     }
@@ -102,7 +97,7 @@ impl BasePanel for SourceEditor {
     }
 }
 
-impl Panel for SourceEditor {
+impl Panel for SourceEditorPanel {
     fn title(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.focus_handle(cx).contains_focused(window, cx);
         h_flex()
@@ -122,7 +117,7 @@ impl Panel for SourceEditor {
     }
 }
 
-impl Render for SourceEditor {
+impl Render for SourceEditorPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let editor = Editor::new(&self.editor).bordered(false).p_0().h_full();
         theme::code_text(editor, cx)
@@ -137,7 +132,7 @@ mod tests {
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{AppContext as _, TestAppContext, WindowOptions};
 
-    use super::SourceEditor;
+    use super::SourceEditorPanel;
 
     #[gpui_kit::test]
     fn diagnostics_reach_the_editor_once(cx: &mut TestAppContext) {
@@ -149,7 +144,7 @@ mod tests {
         cx.update(crate::init);
         let (window, source) = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-                cx.new(|cx| SourceEditor::new( None, window, cx))
+                cx.new(|cx| SourceEditorPanel::new(None, window, cx))
             })
             .expect("open test window")
         });
