@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use crate::args_editor::ArgsEditor;
 use crate::compiler_args::{parse_args, stage_label};
 use crate::log_panel::LogPanel;
 use crate::outputs_panel::OutputsPanel;
@@ -7,12 +8,10 @@ use crate::source_editor::SourceEditorPanel;
 use crate::status_line::StatusLine;
 use crate::{AppState, CommandDispatcher, CompileCommand};
 use gpui_kit::base::v_flex;
-use gpui_kit::component::Size;
 use gpui_kit::component::{
-    Icon, IconName, Sizable, TitleBar,
+    Icon, IconName, TitleBar,
     button::{Button, ButtonVariants},
     dock::{ClosePanel, DockArea, DockLayout, DockPlacement, DockSkin, ToggleZoom, panel_handle},
-    input::{Textarea, TextareaState},
     popover::Popover,
 };
 use gpui_kit::*;
@@ -38,7 +37,7 @@ pub struct Workspace {
     source: Entity<SourceEditorPanel>,
     /// Per-stage compiler args editors, keyed by pipeline stage. The editor
     /// text is the session's args: it survives popup reopen, discarded on exit.
-    args_editors: BTreeMap<Compiler, Entity<TextareaState>>,
+    args_editors: BTreeMap<Compiler, Entity<ArgsEditor>>,
     status_line: Entity<StatusLine>,
     /// The dock skin draws tab close buttons only while this handle lives and
     /// [`DockSkin::set_close_button_visible`] was called on it.
@@ -61,16 +60,7 @@ impl Workspace {
 
         let args_editors = js_pipeline()
             .iter()
-            .map(|stage| {
-                (
-                    *stage,
-                    cx.new(|cx| {
-                        TextareaState::new(window, cx)
-                            .auto_grow(2, 6)
-                            .placeholder("One compiler argument per line")
-                    }),
-                )
-            })
+            .map(|stage| (*stage, cx.new(|cx| ArgsEditor::new(window, cx))))
             .collect();
 
         let log = panel_handle(cx.new(|cx| LogPanel::new(window, cx)));
@@ -160,7 +150,7 @@ impl Workspace {
                 let args = args_editors
                     .iter()
                     .map(|(stage, editor)| {
-                        let text = editor.read(cx).text().to_string();
+                        let text = editor.read(cx).text(cx).to_string();
                         (*stage, parse_args(&text))
                     })
                     .collect();
@@ -200,7 +190,7 @@ impl Workspace {
         v_flex()
             .gap_1()
             .child(stage_label(*stage))
-            .child(Textarea::new(&self.args_editors[stage]).with_size(Size::Large))
+            .child(self.args_editors[stage].clone())
     }
 
     fn toolbar_button(

@@ -4053,6 +4053,7 @@ dependencies = [
  "kbox-core",
  "kbox-daemon-client",
  "log",
+ "lsp-types",
  "notify",
  "serde_json",
  "tempfile",

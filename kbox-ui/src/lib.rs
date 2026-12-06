@@ -1,6 +1,7 @@
 //! kbox's GPUI views. The desktop shell calls [`init`] and opens a [`Workspace`] window.
 
 mod app_state;
+pub mod args_editor;
 pub mod commands;
 mod compiler_args;
 pub mod dispatchers;
