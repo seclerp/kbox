@@ -4,6 +4,9 @@ use std::path::PathBuf;
 
 use crate::proto::CompileRequest as ProtoCompileRequest;
 use crate::proto::CompileResponse as ProtoCompileResponse;
+use crate::proto::CompilerArgInfo as ProtoCompilerArgInfo;
+use crate::proto::CompilerArgsRequest as ProtoCompilerArgsRequest;
+use crate::proto::CompilerArgsResponse as ProtoCompilerArgsResponse;
 use crate::proto::CompilerDiagnostic as ProtoCompilerDiagnostic;
 use crate::proto::CompilerTarget as ProtoCompilerTarget;
 use crate::proto::DiagnosticLocation as ProtoDiagnosticLocation;
@@ -84,6 +87,38 @@ impl From<kbox_core::compiler::CompileRequest> for ProtoCompileRequest {
             args: request.args,
             cwd: request.cwd,
             output_dir: request.output_dir,
+        }
+    }
+}
+
+impl From<ProtoCompilerArgInfo> for kbox_core::compiler_args::CompilerArg {
+    fn from(proto: ProtoCompilerArgInfo) -> Self {
+        Self {
+            name: proto.flag,
+            description: proto.description,
+            is_obsolete: proto.is_obsolete,
+        }
+    }
+}
+
+impl From<ProtoCompilerArgsResponse> for kbox_core::compiler_args::CompilerArgsResponse {
+    fn from(proto: ProtoCompilerArgsResponse) -> Self {
+        Self {
+            args: proto
+                .args
+                .into_iter()
+                .map(kbox_core::compiler_args::CompilerArg::from)
+                .collect(),
+        }
+    }
+}
+
+impl From<kbox_core::compiler_args::CompilerArgsRequest> for ProtoCompilerArgsRequest {
+    fn from(request: kbox_core::compiler_args::CompilerArgsRequest) -> Self {
+        Self {
+            target: ProtoCompilerTarget::from(request.compiler_target).into(),
+            compiler_jar_files: request.compiler_jar_files,
+            cwd: request.cwd,
         }
     }
 }

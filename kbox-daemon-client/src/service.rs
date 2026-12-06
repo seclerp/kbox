@@ -4,6 +4,7 @@ use crate::process::DaemonProcess;
 use anyhow::{Error, anyhow};
 use kbox_core::CompileResponse;
 use kbox_core::compiler::{CompileRequest, CompilerExecutor};
+use kbox_core::compiler_args::{CompilerArgsProvider, CompilerArgsRequest, CompilerArgsResponse};
 use std::fmt;
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, watch};
@@ -18,6 +19,17 @@ impl CompilerExecutor for DaemonService {
     async fn compile(&self, request: CompileRequest) -> Result<CompileResponse, Error> {
         match self.status() {
             DaemonStatus::Ready(client) => client.compile(request).await,
+            DaemonStatus::Starting => Err(anyhow!("Daemon is still starting")),
+            DaemonStatus::Failed(err) => Err(anyhow!("Daemon failed: {err}")),
+            DaemonStatus::Stopped => Err(anyhow!("Daemon is stopped")),
+        }
+    }
+}
+
+impl CompilerArgsProvider for DaemonService {
+    async fn arguments(&self, request: CompilerArgsRequest) -> Result<CompilerArgsResponse, Error> {
+        match self.status() {
+            DaemonStatus::Ready(client) => client.arguments(request).await,
             DaemonStatus::Starting => Err(anyhow!("Daemon is still starting")),
             DaemonStatus::Failed(err) => Err(anyhow!("Daemon failed: {err}")),
             DaemonStatus::Stopped => Err(anyhow!("Daemon is stopped")),
