@@ -5,7 +5,6 @@ mod args_editor;
 mod commands;
 mod compiler_args;
 mod file_view;
-mod gpui;
 mod log_panel;
 mod model;
 mod outputs_panel;
@@ -18,9 +17,8 @@ mod workspace;
 pub use app_state::AppState;
 pub use workspace::Workspace;
 
-/// Initializes GPUI Kit, Tokio runtime, the kbox theme and key bindings. Call once, before opening a window.
+/// Initializes GPUI Kit, the kbox theme and key bindings. Call once, before opening a window.
 pub fn init(cx: &mut gpui_kit::App) {
-    gpui::gpui_tokio::init(cx);
     commands::CommandDispatcher::init(cx);
     gpui_kit::init(cx);
     theme::init(cx);

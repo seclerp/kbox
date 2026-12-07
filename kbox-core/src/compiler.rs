@@ -26,10 +26,7 @@ pub fn js_pipeline() -> &'static [Compiler] {
 }
 
 pub trait CompilerExecutor {
-    fn compile(
-        &mut self,
-        request: CompileRequest,
-    ) -> impl Future<Output = Result<CompileResponse, Error>> + Send;
+    fn compile(&mut self, request: CompileRequest) -> Result<CompileResponse, Error>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,7 +135,7 @@ impl std::fmt::Display for DiagnosticSeverity {
     }
 }
 
-pub async fn compile_js(
+pub fn compile_js(
     compiler_executor: &mut impl CompilerExecutor,
     compiler_env: &CompilerEnvironment,
     input_code: String,
@@ -160,20 +157,16 @@ pub async fn compile_js(
         input_files.as_slice(),
         klib_dir,
         custom_stage_args_for(custom_args, &Compiler::JsPhase1),
-    )
-    .await?;
+    )?;
 
     let js_response = if klib_response.exit_code == 0 {
-        Some(
-            compile_js_phase2(
-                &mut *compiler_executor,
-                compiler_env,
-                klib_dir,
-                js_dir,
-                custom_stage_args_for(custom_args, &Compiler::JsPhase2),
-            )
-            .await?,
-        )
+        Some(compile_js_phase2(
+            &mut *compiler_executor,
+            compiler_env,
+            klib_dir,
+            js_dir,
+            custom_stage_args_for(custom_args, &Compiler::JsPhase2),
+        )?)
     } else {
         None
     };
@@ -201,7 +194,7 @@ fn path_to_str(path: &Path) -> Result<&str, Error> {
         .ok_or_else(|| anyhow!("Path is not valid UTF-8: {}", path.display()))
 }
 
-async fn compile_js_phase1(
+fn compile_js_phase1(
     compiler_executor: &mut impl CompilerExecutor,
     compiler_environment: &CompilerEnvironment,
     sources: &[PathBuf],
@@ -229,15 +222,13 @@ async fn compile_js_phase1(
     );
     args.extend(custom_args.iter().cloned());
 
-    compiler_executor
-        .compile(CompileRequest {
-            compiler_target: CompilerTarget::Js,
-            args,
-        })
-        .await
+    compiler_executor.compile(CompileRequest {
+        compiler_target: CompilerTarget::Js,
+        args,
+    })
 }
 
-async fn compile_js_phase2(
+fn compile_js_phase2(
     compiler_executor: &mut impl CompilerExecutor,
     compiler_environment: &CompilerEnvironment,
     klib_dir: &Path,
@@ -264,12 +255,10 @@ async fn compile_js_phase2(
     ];
     args.extend(custom_args.iter().cloned());
 
-    compiler_executor
-        .compile(CompileRequest {
-            compiler_target: CompilerTarget::Js,
-            args,
-        })
-        .await
+    compiler_executor.compile(CompileRequest {
+        compiler_target: CompilerTarget::Js,
+        args,
+    })
 }
 
 /// The user's args for `stage`, or none when the map has no entry.
@@ -317,9 +306,7 @@ fn create_directory(dir: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::pin::pin;
     use std::sync::Mutex;
-    use std::task::{Context, Poll, Waker};
 
     /// Fake backend: records requests and answers with scripted exit codes, without a session runner.
     struct FakeExecutor {
@@ -337,7 +324,7 @@ mod tests {
     }
 
     impl CompilerExecutor for FakeExecutor {
-        async fn compile(&mut self, request: CompileRequest) -> Result<CompileResponse, Error> {
+        fn compile(&mut self, request: CompileRequest) -> Result<CompileResponse, Error> {
             let mut requests = self.requests.lock().unwrap();
             let exit_code = self.exit_codes.get(requests.len()).copied().unwrap_or(0);
             requests.push(request);
@@ -347,17 +334,6 @@ mod tests {
                 stdout: String::new(),
                 time_ms: 0,
             })
-        }
-    }
-
-    /// Minimal executor: the fake backend never suspends, so polling until ready is enough.
-    fn block_on<F: Future>(future: F) -> F::Output {
-        let mut future = pin!(future);
-        let mut cx = Context::from_waker(Waker::noop());
-        loop {
-            if let Poll::Ready(output) = future.as_mut().poll(&mut cx) {
-                return output;
-            }
         }
     }
 
@@ -431,13 +407,13 @@ mod tests {
         let env = test_compiler_env();
         let mut executor = FakeExecutor::new(&[0, 0]);
 
-        let response = block_on(compile_js(
+        let response = compile_js(
             &mut executor,
             &env,
             "fun main() {}".to_string(),
             out,
             &BTreeMap::new(),
-        ))
+        )
         .expect("pipeline should succeed");
 
         assert_eq!(response.klib.exit_code, 0);
@@ -498,13 +474,13 @@ mod tests {
         custom_args.insert(Compiler::JsPhase1, vec!["-nowarn".to_string()]);
         custom_args.insert(Compiler::JsPhase2, vec!["-Xjs-strict".to_string()]);
 
-        let response = block_on(compile_js(
+        let response = compile_js(
             &mut executor,
             &env,
             "fun main() {}".to_string(),
             out,
             &custom_args,
-        ))
+        )
         .expect("pipeline should succeed");
 
         assert_eq!(response.klib.exit_code, 0);
@@ -559,14 +535,8 @@ mod tests {
         let code =
             "// FILE: a.kt\nval answer = 42\n// FILE: b.kt\nfun main() { println(answer) }\n";
 
-        block_on(compile_js(
-            &mut executor,
-            &env,
-            code.to_string(),
-            out,
-            &BTreeMap::new(),
-        ))
-        .expect("pipeline should succeed");
+        compile_js(&mut executor, &env, code.to_string(), out, &BTreeMap::new())
+            .expect("pipeline should succeed");
 
         let a_kt = out.join("sources/program/a.kt");
         let b_kt = out.join("sources/program/b.kt");
@@ -597,13 +567,13 @@ mod tests {
         let env = test_compiler_env();
         let mut executor = FakeExecutor::new(&[0, 0]);
 
-        block_on(compile_js(
+        compile_js(
             &mut executor,
             &env,
             "fun main() {}".to_string(),
             out,
             &BTreeMap::new(),
-        ))
+        )
         .expect("pipeline should succeed");
 
         let requests = executor.requests.lock().unwrap();
@@ -635,13 +605,13 @@ mod tests {
         let env = test_compiler_env();
         let mut executor = FakeExecutor::new(&[1]);
 
-        let response = block_on(compile_js(
+        let response = compile_js(
             &mut executor,
             &env,
             "fun main( {".to_string(),
             out,
             &BTreeMap::new(),
-        ))
+        )
         .expect("pipeline itself should not fail");
 
         assert_eq!(response.klib.exit_code, 1);

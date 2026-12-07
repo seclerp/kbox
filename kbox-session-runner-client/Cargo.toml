@@ -5,7 +5,6 @@ edition.workspace = true
 
 [dependencies]
 kbox-core.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "process", "io-util"] }
 anyhow.workspace = true
 zip.workspace = true
 cafebabe.workspace = true

@@ -1,11 +1,10 @@
 use super::Command;
 use crate::AppState;
-use crate::gpui::gpui_tokio::Tokio;
 use crate::model::log::LogModel;
 use crate::model::{CompilerModel, FileSystemModel};
 use anyhow::{Error, anyhow};
 use async_trait::async_trait;
-use gpui_kit::{AsyncApp, Context, Entity};
+use gpui_kit::{AppContext, AsyncApp, Context, Entity};
 use kbox_core::{CompileResponse, Compiler, PipelineResponse, compile_js};
 use kbox_session_runner_client::session::CompilerSession;
 use std::collections::BTreeMap;
@@ -39,23 +38,21 @@ impl CompileCommand {
             file_system.set_root(output_dir.clone(), cx);
         });
 
-        let runtime = cx.update(Tokio::handle);
         let code = self.code.clone();
         let args = self.args.clone();
         let task_output_dir = output_dir.clone();
-        let pipeline_result = runtime
-            .spawn(async move {
-                let mut session = CompilerSession::start(&environment).await?;
-                let result =
-                    compile_js(&mut session, &environment, code, &task_output_dir, &args).await;
-                let closed = session.close().await;
+        let pipeline_result = cx
+            .background_spawn(async move {
+                let mut session = CompilerSession::start(&environment)?;
+                let result = compile_js(&mut session, &environment, code, &task_output_dir, &args);
+                let closed = session.close();
                 let pipeline_result = result?;
                 if let Err(error) = closed {
                     log::warn!("failed to close the compiler session: {error}");
                 }
                 Ok::<_, Error>(pipeline_result)
             })
-            .await??;
+            .await?;
 
         Ok((pipeline_result, output_dir))
     }
@@ -131,7 +128,6 @@ mod tests {
     use super::CompileCommand;
     use crate::AppState;
     use crate::commands::Command;
-    use crate::gpui::gpui_tokio;
     use crate::model::log::{LogEntry, LogEvent, LogLevel};
     use gpui_kit::TestAppContext;
     use std::cell::RefCell;
@@ -174,7 +170,7 @@ mod tests {
             })
             .detach();
         });
-        // The pipeline runs on a tokio thread the test scheduler knows nothing about, so poll.
+        // The pipeline blocks a background task; poll until the outcome lands.
         cx.executor().allow_parking();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
         loop {
@@ -228,7 +224,6 @@ mod tests {
         let Some(sources) = std::env::var_os(kbox_core::env::KOTLINC_SOURCES) else {
             return;
         };
-        cx.update(gpui_tokio::init);
 
         let (result, entries) = run_compile(cx, Some(PathBuf::from(sources)));
 

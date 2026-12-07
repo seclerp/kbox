@@ -32,7 +32,6 @@ kbox-ui = { path = "kbox-ui" }
 # Third-party crates (keep features minimal here; members add what they need)
 async-trait = "0.1.92"
 gpui-kit = { path = "third_party/gpui-kit/crates/kit", features = ["tree-sitter-languages"] }
-tokio = "1.54.1"
 futures = "0.3.34"
 anyhow = "1.0.104"
 log = "0.4.35"

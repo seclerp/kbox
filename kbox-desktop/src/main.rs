@@ -25,7 +25,6 @@ struct Cli {
     headless: bool,
 }
 
-// Not `#[tokio::main]`: the GPUI application loop must own the main thread.
 fn main() -> ExitCode {
     let cli = Cli::parse();
 
