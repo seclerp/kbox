@@ -31,11 +31,11 @@ impl ArgsEditor {
                 .placeholder("Enter custom CLI arguments")
         });
 
-        let lsp_store = AppState::global(cx).kotlinc_args_lsp.clone();
+        let compiler = AppState::global(cx).compiler.clone();
 
         editor.update(cx, |state, cx| {
             state.lsp_mut().completion_provider =
-                Some(Rc::new(ArgsCompletionProvider::new(lsp_store)));
+                Some(Rc::new(ArgsCompletionProvider::new(compiler)));
             cx.notify();
         });
 

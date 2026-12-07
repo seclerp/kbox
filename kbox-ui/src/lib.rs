@@ -21,7 +21,7 @@ pub use commands::{Command, CommandDispatcher, CompileCommand, OpenFileCommand};
 pub use dispatchers::{DispatchError, Dispatchers, Handle};
 pub use file_view::{Content, FileView};
 pub use log_panel::LogPanel;
-pub use model::{DaemonModel, OpenDocumentsModel};
+pub use model::{CompilerModel, DaemonModel, OpenDocumentsModel};
 pub use outputs_panel::OutputsPanel;
 pub use source_editor::{Diagnostics, SourceEditorPanel};
 pub use status_line::StatusLine;

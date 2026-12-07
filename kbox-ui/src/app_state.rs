@@ -3,10 +3,10 @@ use kbox_daemon_client::service::DaemonService;
 use std::path::PathBuf;
 
 use crate::DaemonModel;
+use crate::model::CompilerModel;
 use crate::model::FileSystemModel;
 use crate::model::OpenDocumentsModel;
 use crate::model::log::LogModel;
-use crate::model::lsp::ArgsLspStore;
 
 pub struct AppState {
     pub daemon: Entity<DaemonModel>,
@@ -14,7 +14,7 @@ pub struct AppState {
     pub file_system: Entity<FileSystemModel>,
     pub open_documents: Entity<OpenDocumentsModel>,
     pub kotlinc_sources: Option<PathBuf>,
-    pub kotlinc_args_lsp: Entity<ArgsLspStore>,
+    pub compiler: Entity<CompilerModel>,
 }
 
 impl Global for AppState {}
@@ -25,14 +25,14 @@ impl AppState {
         let logs = cx.new(|_| LogModel::new());
         let file_system = cx.new(FileSystemModel::new);
         let open_documents = cx.new(|_| OpenDocumentsModel::new());
-        let kotlinc_args_lsp = cx.new(|cx| ArgsLspStore::new(service, kotlinc_sources.clone(), cx));
+        let compiler = cx.new(|cx| CompilerModel::new(kotlinc_sources.clone(), cx));
         cx.set_global(Self {
             daemon,
             logs,
             file_system,
             open_documents,
             kotlinc_sources,
-            kotlinc_args_lsp,
+            compiler,
         });
     }
 

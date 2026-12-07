@@ -1,111 +1,22 @@
 use gpui_kit::base::input::CompletionProvider;
 use gpui_kit::component::{Rope, RopeExt};
-use gpui_kit::{App, AsyncApp, Context, Entity, Task, WeakEntity, Window};
-use kbox_core::CompilerTarget;
-use kbox_core::compiler_args::{CompilerArg, CompilerArgsProvider as _, CompilerArgsRequest};
-use kbox_core::compiler_env::CompilerEnvironment;
-use kbox_daemon_client::service::{DaemonService, DaemonStatus};
+use gpui_kit::{App, Entity, Task, Window};
+use kbox_core::compiler_args::CompilerArg;
 use lsp_types::{
     CompletionContext, CompletionItem, CompletionItemKind, CompletionResponse, CompletionTextEdit,
     Documentation, InsertReplaceEdit,
 };
-use std::path::PathBuf;
 
-/// Stores Kotlin compiler CLI flags fetched from the daemon for editor completions.
-pub struct ArgsLspStore {
-    args: Vec<CompilerArg>,
-    _init_task: Task<()>,
-}
+use crate::model::compiler::CompilerModel;
 
-impl ArgsLspStore {
-    pub fn new(
-        mut service: DaemonService,
-        kotlinc_sources: Option<PathBuf>,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let Some(kotlinc_path) = kotlinc_sources else {
-            return Self {
-                args: Vec::new(),
-                _init_task: Task::ready(()),
-            };
-        };
-
-        let init_task = cx.spawn(async move |entity: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let client = loop {
-                match service.status() {
-                    DaemonStatus::Ready(client) => break client,
-                    DaemonStatus::Starting => {
-                        if service.changed().await.is_none() {
-                            return;
-                        }
-                    }
-                    DaemonStatus::Failed(_) | DaemonStatus::Stopped => return,
-                }
-            };
-
-            let env = match CompilerEnvironment::from_sources(kotlinc_path) {
-                Ok(env) => env,
-                Err(error) => {
-                    log::warn!("failed to resolve compiler environment for args LSP: {error:#}");
-                    return;
-                }
-            };
-
-            let cwd = std::env::current_dir()
-                .map(|path| path.to_string_lossy().into_owned())
-                .unwrap_or_else(|_| ".".to_string());
-
-            let request = CompilerArgsRequest {
-                compiler_target: CompilerTarget::Js,
-                compiler_jar_files: env
-                    .jar_files()
-                    .iter()
-                    .map(|path| path.to_string_lossy().into_owned())
-                    .collect(),
-                args: Vec::new(),
-                cwd,
-                output_dir: String::new(),
-            };
-
-            let response = match client.arguments(request).await {
-                Ok(response) => response,
-                Err(error) => {
-                    log::warn!("failed to fetch compiler args for LSP: {error:#}");
-                    return;
-                }
-            };
-
-            let _ = entity.update(cx, |store, cx| {
-                store.args = response.args;
-                cx.notify();
-            });
-        });
-
-        Self {
-            args: Vec::new(),
-            _init_task: init_task,
-        }
-    }
-
-    pub fn args(&self) -> &[CompilerArg] {
-        &self.args
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_args_for_test(&mut self, args: Vec<CompilerArg>, cx: &mut Context<Self>) {
-        self.args = args;
-        cx.notify();
-    }
-}
-
-/// [`CompletionProvider`] backed by the shared [`ArgsLspStore`] entity.
+/// [`CompletionProvider`] backed by the shared [`CompilerModel`] entity.
 pub struct ArgsCompletionProvider {
-    store: Entity<ArgsLspStore>,
+    compiler: Entity<CompilerModel>,
 }
 
 impl ArgsCompletionProvider {
-    pub fn new(store: Entity<ArgsLspStore>) -> Self {
-        Self { store }
+    pub fn new(compiler: Entity<CompilerModel>) -> Self {
+        Self { compiler }
     }
 }
 
@@ -129,7 +40,7 @@ impl CompletionProvider for ArgsCompletionProvider {
         let range = lsp_types::Range::new(start_pos, end_pos);
         let query_lower = query.to_ascii_lowercase();
         let items = self
-            .store
+            .compiler
             .read(cx)
             .args()
             .iter()
@@ -143,7 +54,7 @@ impl CompletionProvider for ArgsCompletionProvider {
     }
 
     fn is_completion_trigger(&self, _offset: usize, new_text: &str, cx: &mut App) -> bool {
-        !self.store.read(cx).args().is_empty()
+        !self.compiler.read(cx).args().is_empty()
             && !new_text.is_empty()
             && new_text
                 .chars()
@@ -191,19 +102,15 @@ mod tests {
 
     #[gpui_kit::test]
     fn provider_sees_args_populated_after_construction(cx: &mut TestAppContext) {
-        let store = cx.update(|cx| {
-            cx.new(|cx| {
-                ArgsLspStore::new(DaemonService::offline("test daemon unavailable"), None, cx)
-            })
-        });
-        let provider = ArgsCompletionProvider::new(store.clone());
+        let compiler = cx.update(|cx| cx.new(|cx| CompilerModel::new(None, cx)));
+        let provider = ArgsCompletionProvider::new(compiler.clone());
 
         cx.update(|cx| {
             assert!(!provider.is_completion_trigger(0, "-", cx));
         });
 
-        store.update(cx, |store, cx| {
-            store.set_args_for_test(
+        compiler.update(cx, |compiler, cx| {
+            compiler.set_args_for_test(
                 vec![
                     CompilerArg {
                         name: "-nowarn".to_string(),
