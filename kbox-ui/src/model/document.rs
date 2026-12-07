@@ -111,7 +111,6 @@ mod tests {
     use std::path::PathBuf;
 
     use gpui_kit::{AppContext as _, TestAppContext, WindowOptions};
-    use kbox_daemon_client::service::DaemonService;
     use tempfile::tempdir;
 
     use crate::commands::{CommandDispatcher, OpenFileCommand};
@@ -131,7 +130,7 @@ mod tests {
             .unwrap_or_else(|e| e.into_inner());
         cx.update(|cx| {
             crate::init(cx);
-            crate::AppState::init(DaemonService::offline("test daemon unavailable"), None, cx);
+            crate::AppState::init(None, cx);
         });
         let (window, docs) = cx.update(|cx| {
             let (window, _) = gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {

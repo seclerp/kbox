@@ -1,18 +1,18 @@
 use super::Command;
 use crate::AppState;
-use crate::model::FileSystemModel;
+use crate::gpui::gpui_tokio::Tokio;
 use crate::model::log::LogModel;
+use crate::model::{CompilerModel, FileSystemModel};
 use anyhow::{Error, anyhow};
 use async_trait::async_trait;
 use gpui_kit::{AsyncApp, Context, Entity};
-use kbox_core::compiler_env::CompilerEnvironment;
 use kbox_core::{CompileResponse, Compiler, PipelineResponse, compile_js};
-use kbox_daemon_client::service::DaemonService;
+use kbox_daemon_client::session::CompilerSession;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use tempfile::tempdir;
 
-/// Compiles a snippet through the daemon.
+/// Compiles a snippet through a per-run compiler session.
 pub struct CompileCommand {
     pub code: String,
     /// Custom compiler args per pipeline stage.
@@ -22,17 +22,15 @@ pub struct CompileCommand {
 impl CompileCommand {
     async fn run_pipeline(
         &self,
-        service: &DaemonService,
+        compiler: &Entity<CompilerModel>,
         file_system: &Entity<FileSystemModel>,
-        kotlinc_sources: Option<PathBuf>,
         cx: &mut AsyncApp,
     ) -> Result<(PipelineResponse, PathBuf), Error> {
-        let kotlinc_path = kotlinc_sources.ok_or_else(|| {
-            anyhow!(
-                "Kotlin compiler sources path is not configured (set --kotlinc-sources or KOTLINC_SOURCES)"
-            )
-        })?;
-        let compiler_env = CompilerEnvironment::from_sources(kotlinc_path)?;
+        let environment = compiler
+            .read_with(cx, |compiler, _| {
+                compiler.environment().cloned().map_err(str::to_owned)
+            })
+            .map_err(|message| anyhow!(message))?;
         let output_dir = allocate_dir()?;
 
         // Point the OUTPUTS tree at the new dir before compiling, so
@@ -41,14 +39,23 @@ impl CompileCommand {
             file_system.set_root(output_dir.clone(), cx);
         });
 
-        let pipeline_result = compile_js(
-            service,
-            &compiler_env,
-            self.code.clone(),
-            &output_dir,
-            &self.args,
-        )
-        .await?;
+        let runtime = cx.update(Tokio::handle);
+        let code = self.code.clone();
+        let args = self.args.clone();
+        let task_output_dir = output_dir.clone();
+        let pipeline_result = runtime
+            .spawn(async move {
+                let mut session = CompilerSession::start(&environment).await?;
+                let result =
+                    compile_js(&mut session, &environment, code, &task_output_dir, &args).await;
+                let closed = session.close().await;
+                let pipeline_result = result?;
+                if let Err(error) = closed {
+                    log::warn!("failed to close the compiler session: {error}");
+                }
+                Ok::<_, Error>(pipeline_result)
+            })
+            .await??;
 
         Ok((pipeline_result, output_dir))
     }
@@ -57,25 +64,20 @@ impl CompileCommand {
 #[async_trait(?Send)]
 impl Command for CompileCommand {
     async fn execute(&self, cx: &mut AsyncApp) -> Result<(), Error> {
-        let (service, logs, file_system, kotlinc_sources) =
-            cx.read_global(|state: &AppState, cx| {
-                (
-                    state.daemon.read(cx).service().clone(),
-                    state.logs.clone(),
-                    state.file_system.clone(),
-                    state.kotlinc_sources.clone(),
-                )
-            });
+        let (logs, file_system, compiler) = cx.read_global(|state: &AppState, _| {
+            (
+                state.logs.clone(),
+                state.file_system.clone(),
+                state.compiler.clone(),
+            )
+        });
 
         logs.update(cx, |logs, cx| {
             logs.clear(cx);
             logs.info("Starting Kotlin/JS compilation…", cx);
         });
 
-        match self
-            .run_pipeline(&service, &file_system, kotlinc_sources, cx)
-            .await
-        {
+        match self.run_pipeline(&compiler, &file_system, cx).await {
             Ok((pipeline_result, output_dir)) => {
                 logs.update(cx, |logs, cx| {
                     report_response(logs, pipeline_result.klib, "klib", &output_dir, cx);
@@ -129,9 +131,9 @@ mod tests {
     use super::CompileCommand;
     use crate::AppState;
     use crate::commands::Command;
+    use crate::gpui::gpui_tokio;
     use crate::model::log::{LogEntry, LogEvent, LogLevel};
     use gpui_kit::TestAppContext;
-    use kbox_daemon_client::service::DaemonService;
     use std::cell::RefCell;
     use std::collections::BTreeMap;
     use std::path::PathBuf;
@@ -142,11 +144,7 @@ mod tests {
         kotlinc_sources: Option<PathBuf>,
     ) -> (Result<(), anyhow::Error>, Vec<LogEntry>) {
         cx.update(|cx| {
-            AppState::init(
-                DaemonService::offline("test daemon unavailable"),
-                kotlinc_sources,
-                cx,
-            );
+            AppState::init(kotlinc_sources, cx);
         });
 
         let logs = cx.read(|cx| AppState::global(cx).logs.clone());
@@ -176,7 +174,16 @@ mod tests {
             })
             .detach();
         });
-        cx.run_until_parked();
+        // The pipeline runs on a tokio thread the test scheduler knows nothing about, so poll.
+        cx.executor().allow_parking();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        loop {
+            cx.run_until_parked();
+            if outcome.borrow().is_some() || std::time::Instant::now() > deadline {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
 
         let result = outcome
             .borrow_mut()
@@ -212,6 +219,29 @@ mod tests {
                 |entry| entry.level == LogLevel::Error && entry.message == format!("{error:#}")
             ),
             "expected an Error log entry matching '{error:#}', got: {entries:?}"
+        );
+    }
+
+    /// Real end-to-end run; needs a Kotlin dist, so it is gated on `KOTLINC_SOURCES`.
+    #[gpui_kit::test]
+    fn compiles_a_snippet_with_a_real_kotlinc(cx: &mut TestAppContext) {
+        let Some(sources) = std::env::var_os(kbox_core::env::KOTLINC_SOURCES) else {
+            return;
+        };
+        cx.update(gpui_tokio::init);
+
+        let (result, entries) = run_compile(cx, Some(PathBuf::from(sources)));
+
+        result.expect("compilation should succeed");
+        let output = entries
+            .iter()
+            .find_map(|entry| entry.message.strip_prefix("Output is available here '"))
+            .expect("output dir is reported")
+            .trim_end_matches('\'');
+        assert!(
+            std::path::Path::new(output)
+                .join("build/js/main.js")
+                .is_file()
         );
     }
 }

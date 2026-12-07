@@ -1,6 +1,3 @@
-/// Port of the kbox-daemon gRPC server.
-pub const KBOX_DAEMON_PORT: &str = "KBOX_DAEMON_PORT";
-
 /// Skips building the kbox-daemon distribution during build.
 pub const KBOX_SKIP_DAEMON_BUILD: &str = "KBOX_SKIP_DAEMON_BUILD";
 

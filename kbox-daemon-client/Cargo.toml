@@ -5,7 +5,7 @@ edition.workspace = true
 
 [dependencies]
 kbox-core.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "process", "io-util"] }
 prost.workspace = true
 tonic.workspace = true
 tonic-prost.workspace = true

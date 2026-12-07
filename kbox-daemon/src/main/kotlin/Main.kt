@@ -1,29 +1,61 @@
 package dev.kbox.daemon
 
 import com.github.ajalt.clikt.core.CliktCommand
-import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.option
-import com.github.ajalt.clikt.parameters.types.int
-import dev.kbox.daemon.server.DaemonServer
+import com.github.ajalt.clikt.parameters.options.required
+import dev.kbox.daemon.compiler.KotlinJsCompilerFacade
+import dev.kbox.daemon.runner.CompilerRunnerHandler
+import dev.kbox.daemon.runner.RunnerDispatcher
+import dev.kbox.daemon.runner.RunnerLoop
+import dev.kbox.daemon.runner.StdoutRouter
+import java.io.BufferedReader
+import java.io.File
+import java.io.FileDescriptor
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.PrintStream
+import java.io.Writer
+import kotlin.system.exitProcess
 
-class DaemonCli : CliktCommand(name = "kbox-daemon") {
-    val port: Int by option(
-        "-p", "--port",
-        help = "Port for the gRPC daemon server to listen on",
-        envvar = "KBOX_DAEMON_PORT"
-    )
-        .int()
-        .default(50051)
+class DaemonCli(
+    private val protocolIn: BufferedReader,
+    private val protocolOut: Writer,
+    private val router: StdoutRouter
+) : CliktCommand(name = "kbox-daemon") {
+    private val compilerClasspath: String by option(
+        "--compiler-classpath",
+        help = "Compiler jars, separated by the platform path separator"
+    ).required()
 
     override fun run() {
-        val server = DaemonServer(port)
-        server.start()
-        println("kbox-daemon listening on port ${server.boundPort}")
-        server.awaitTermination()
+        val jars = compilerClasspath.split(File.pathSeparator).filter { it.isNotEmpty() }.map(::File)
+        val missing = jars.firstOrNull { !it.isFile }
+        if (jars.isEmpty() || missing != null) {
+            System.err.println("Invalid --compiler-classpath: " + (missing?.let { "not a file: $it" } ?: "empty"))
+            exitProcess(1)
+        }
+        val facade = try {
+            KotlinJsCompilerFacade(jars.map { it.toURI().toURL() }.toTypedArray())
+        } catch (e: Exception) {
+            System.err.println("Failed to create the compiler facade: ${e.message ?: e.javaClass.name}")
+            exitProcess(1)
+        }
+        val code = facade.use {
+            RunnerLoop(protocolIn, protocolOut, RunnerDispatcher(CompilerRunnerHandler(it, router))).run()
+        }
+        exitProcess(code)
     }
 }
 
 fun main(args: Array<String>) {
-    DaemonCli().main(args)
-}
+    // stdout is the protocol channel. The writer wraps the fd directly, so a broken pipe throws instead of
+    // being swallowed by PrintStream; everything else printed to System.out is routed away from the protocol.
+    val protocolIn = FileInputStream(FileDescriptor.`in`).bufferedReader(Charsets.UTF_8)
+    val protocolOut = FileOutputStream(FileDescriptor.out).bufferedWriter(Charsets.UTF_8)
+    System.setIn(InputStream.nullInputStream())
+    val router = StdoutRouter(fallback = System.err)
+    System.setOut(PrintStream(router, true, Charsets.UTF_8))
 
+    DaemonCli(protocolIn, protocolOut, router).main(args)
+}

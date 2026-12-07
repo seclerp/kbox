@@ -30,8 +30,13 @@
 //!   Kotlin envelopes must declare their fields in the same order: `id, method, params` and
 //!   `id, result, error`.
 
+use kbox_core::compiler::{
+    CompileRequest, CompileResponse, CompilerDiagnostic, CompilerTarget, DiagnosticLocation,
+    DiagnosticSeverity,
+};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 use typeshare::typeshare;
 
 /// Operations the runner can execute.
@@ -158,6 +163,74 @@ pub struct ReplyEnvelope<R> {
     pub error: Option<WireError>,
 }
 
+impl From<&CompileRequest> for CompileParams {
+    fn from(request: &CompileRequest) -> Self {
+        Self {
+            target: match request.compiler_target {
+                CompilerTarget::Js => WireTarget::Js,
+            },
+            args: request.args.clone(),
+        }
+    }
+}
+
+impl From<WireSeverity> for DiagnosticSeverity {
+    fn from(severity: WireSeverity) -> Self {
+        match severity {
+            WireSeverity::Info => Self::Info,
+            WireSeverity::Warning => Self::Warning,
+            WireSeverity::StrongWarning => Self::StrongWarning,
+            WireSeverity::Error => Self::Error,
+            WireSeverity::Exception => Self::Exception,
+            WireSeverity::Logging => Self::Logging,
+            WireSeverity::Output => Self::Output,
+            WireSeverity::Other => Self::Other,
+        }
+    }
+}
+
+fn saturating_i32(value: u32) -> i32 {
+    i32::try_from(value).unwrap_or(i32::MAX)
+}
+
+impl From<WireLocation> for DiagnosticLocation {
+    fn from(location: WireLocation) -> Self {
+        Self {
+            path: PathBuf::from(location.path),
+            line: saturating_i32(location.line),
+            column: saturating_i32(location.column),
+            line_end: saturating_i32(location.line_end),
+            column_end: saturating_i32(location.column_end),
+            line_content: location.line_content,
+        }
+    }
+}
+
+impl From<WireDiagnostic> for CompilerDiagnostic {
+    fn from(diagnostic: WireDiagnostic) -> Self {
+        Self {
+            severity: diagnostic.severity.into(),
+            message: diagnostic.message,
+            location: diagnostic.location.map(DiagnosticLocation::from),
+        }
+    }
+}
+
+impl From<CompileResult> for CompileResponse {
+    fn from(result: CompileResult) -> Self {
+        Self {
+            exit_code: result.exit_code,
+            diagnostics: result
+                .diagnostics
+                .into_iter()
+                .map(CompilerDiagnostic::from)
+                .collect(),
+            stdout: result.stdout,
+            time_ms: i64::from(result.time_ms),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,6 +346,98 @@ mod tests {
 
         serde_json::from_str::<RequestEnvelope<CompileParams>>(line)
             .expect_err("unknown method must fail");
+    }
+
+    #[test]
+    fn compile_request_maps_into_params() {
+        let request = CompileRequest {
+            compiler_target: CompilerTarget::Js,
+            args: vec!["a.kt".to_string(), "-nowarn".to_string()],
+        };
+
+        assert_eq!(
+            CompileParams::from(&request),
+            CompileParams {
+                target: WireTarget::Js,
+                args: vec!["a.kt".to_string(), "-nowarn".to_string()],
+            }
+        );
+    }
+
+    #[test]
+    fn severities_map_one_to_one() {
+        let pairs = [
+            (WireSeverity::Info, DiagnosticSeverity::Info),
+            (WireSeverity::Warning, DiagnosticSeverity::Warning),
+            (
+                WireSeverity::StrongWarning,
+                DiagnosticSeverity::StrongWarning,
+            ),
+            (WireSeverity::Error, DiagnosticSeverity::Error),
+            (WireSeverity::Exception, DiagnosticSeverity::Exception),
+            (WireSeverity::Logging, DiagnosticSeverity::Logging),
+            (WireSeverity::Output, DiagnosticSeverity::Output),
+            (WireSeverity::Other, DiagnosticSeverity::Other),
+        ];
+        for (wire, core) in pairs {
+            assert_eq!(DiagnosticSeverity::from(wire), core);
+        }
+    }
+
+    #[test]
+    fn location_saturates_large_positions() {
+        let location = DiagnosticLocation::from(WireLocation {
+            path: "main.kt".to_string(),
+            line: u32::MAX,
+            column: i32::MAX as u32 + 1,
+            line_end: 7,
+            column_end: 0,
+            line_content: Some("x".to_string()),
+        });
+
+        assert_eq!(location.path, PathBuf::from("main.kt"));
+        assert_eq!(location.line, i32::MAX);
+        assert_eq!(location.column, i32::MAX);
+        assert_eq!(location.line_end, 7);
+        assert_eq!(location.column_end, 0);
+        assert_eq!(location.line_content.as_deref(), Some("x"));
+    }
+
+    #[test]
+    fn golden_result_maps_into_response() {
+        let reply: CompileReply = serde_json::from_str(RESULT.trim_end()).expect("decode reply");
+        let wire = reply.result.expect("result");
+        let wire_diagnostics = wire.diagnostics.clone();
+
+        let response = CompileResponse::from(wire);
+
+        assert_eq!(response.exit_code, 1);
+        assert_eq!(response.time_ms, 120_i64);
+        assert_eq!(response.stdout, "héllo ✓\n");
+        assert_eq!(response.diagnostics.len(), 3);
+        let severities: Vec<DiagnosticSeverity> =
+            response.diagnostics.iter().map(|d| d.severity).collect();
+        assert_eq!(
+            severities,
+            [
+                DiagnosticSeverity::Error,
+                DiagnosticSeverity::Warning,
+                DiagnosticSeverity::Logging
+            ]
+        );
+        for (core, wire) in response.diagnostics.iter().zip(&wire_diagnostics) {
+            assert_eq!(core.message, wire.message);
+            assert_eq!(core.location.is_some(), wire.location.is_some());
+        }
+        let first = response.diagnostics[0].location.as_ref().expect("location");
+        let wire_first = wire_diagnostics[0].location.as_ref().expect("location");
+        assert_eq!(first.path, PathBuf::from(&wire_first.path));
+        assert_eq!(first.line as u32, wire_first.line);
+        assert_eq!(first.column as u32, wire_first.column);
+        assert_eq!(first.line_end as u32, wire_first.line_end);
+        assert_eq!(first.column_end as u32, wire_first.column_end);
+        assert_eq!(first.line_content, wire_first.line_content);
+        assert!(response.diagnostics[2].location.is_none());
     }
 
     #[test]

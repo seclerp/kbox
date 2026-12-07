@@ -27,7 +27,7 @@ pub fn js_pipeline() -> &'static [Compiler] {
 
 pub trait CompilerExecutor {
     fn compile(
-        &self,
+        &mut self,
         request: CompileRequest,
     ) -> impl Future<Output = Result<CompileResponse, Error>> + Send;
 }
@@ -41,10 +41,7 @@ pub struct PipelineResponse {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompileRequest {
     pub compiler_target: CompilerTarget,
-    pub compiler_jar_files: Vec<String>,
     pub args: Vec<String>,
-    pub cwd: String,
-    pub output_dir: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,33 +138,8 @@ impl std::fmt::Display for DiagnosticSeverity {
     }
 }
 
-fn build_request(
-    compiler_target: CompilerTarget,
-    compiler_jar_files: &[PathBuf],
-    output_dir: &Path,
-    args: Vec<String>,
-) -> CompileRequest {
-    let cwd = std::env::current_dir()
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_else(|_| ".".to_string());
-
-    let compiler_jar_files = compiler_jar_files
-        .iter()
-        .map(|p| p.to_string_lossy())
-        .map(String::from)
-        .collect();
-
-    CompileRequest {
-        compiler_target,
-        compiler_jar_files,
-        args,
-        cwd,
-        output_dir: output_dir.to_string_lossy().to_string(),
-    }
-}
-
 pub async fn compile_js(
-    compiler_executor: &impl CompilerExecutor,
+    compiler_executor: &mut impl CompilerExecutor,
     compiler_env: &CompilerEnvironment,
     input_code: String,
     output_folder: &Path,
@@ -183,7 +155,7 @@ pub async fn compile_js(
     let input_files = save_program_files(sources_dir, &program)?;
 
     let klib_response = compile_js_phase1(
-        compiler_executor,
+        &mut *compiler_executor,
         compiler_env,
         input_files.as_slice(),
         klib_dir,
@@ -194,7 +166,7 @@ pub async fn compile_js(
     let js_response = if klib_response.exit_code == 0 {
         Some(
             compile_js_phase2(
-                compiler_executor,
+                &mut *compiler_executor,
                 compiler_env,
                 klib_dir,
                 js_dir,
@@ -230,7 +202,7 @@ fn path_to_str(path: &Path) -> Result<&str, Error> {
 }
 
 async fn compile_js_phase1(
-    compiler_executor: &impl CompilerExecutor,
+    compiler_executor: &mut impl CompilerExecutor,
     compiler_environment: &CompilerEnvironment,
     sources: &[PathBuf],
     klib_out_dir: &Path,
@@ -257,18 +229,16 @@ async fn compile_js_phase1(
     );
     args.extend(custom_args.iter().cloned());
 
-    let request = build_request(
-        CompilerTarget::Js,
-        compiler_environment.jar_files(),
-        klib_out_dir,
-        args,
-    );
-
-    compiler_executor.compile(request).await
+    compiler_executor
+        .compile(CompileRequest {
+            compiler_target: CompilerTarget::Js,
+            args,
+        })
+        .await
 }
 
 async fn compile_js_phase2(
-    compiler_executor: &impl CompilerExecutor,
+    compiler_executor: &mut impl CompilerExecutor,
     compiler_environment: &CompilerEnvironment,
     klib_dir: &Path,
     js_out_dir: &Path,
@@ -294,14 +264,12 @@ async fn compile_js_phase2(
     ];
     args.extend(custom_args.iter().cloned());
 
-    let request = build_request(
-        CompilerTarget::Js,
-        compiler_environment.jar_files(),
-        js_out_dir,
-        args,
-    );
-
-    compiler_executor.compile(request).await
+    compiler_executor
+        .compile(CompileRequest {
+            compiler_target: CompilerTarget::Js,
+            args,
+        })
+        .await
 }
 
 /// The user's args for `stage`, or none when the map has no entry.
@@ -369,7 +337,7 @@ mod tests {
     }
 
     impl CompilerExecutor for FakeExecutor {
-        async fn compile(&self, request: CompileRequest) -> Result<CompileResponse, Error> {
+        async fn compile(&mut self, request: CompileRequest) -> Result<CompileResponse, Error> {
             let mut requests = self.requests.lock().unwrap();
             let exit_code = self.exit_codes.get(requests.len()).copied().unwrap_or(0);
             requests.push(request);
@@ -461,10 +429,10 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let out = dir.path();
         let env = test_compiler_env();
-        let executor = FakeExecutor::new(&[0, 0]);
+        let mut executor = FakeExecutor::new(&[0, 0]);
 
         let response = block_on(compile_js(
-            &executor,
+            &mut executor,
             &env,
             "fun main() {}".to_string(),
             out,
@@ -478,10 +446,6 @@ mod tests {
         let main_kt = out.join("sources/program/main.kt");
         let klib_dir = out.join("build/klib");
         let js_dir = out.join("build/js");
-        let expected_jars = vec![
-            "/kotlinc/lib/kotlin-compiler.jar".to_string(),
-            "/kotlinc/lib/kotlin-stdlib.jar".to_string(),
-        ];
         let expected_phase2_libraries =
             std::env::join_paths([env.js_stdlib_file().as_path(), klib_dir.as_path()])
                 .expect("join_paths")
@@ -492,8 +456,6 @@ mod tests {
         assert_eq!(requests.len(), 2);
 
         assert_eq!(requests[0].compiler_target, CompilerTarget::Js);
-        assert_eq!(requests[0].compiler_jar_files, expected_jars);
-        assert_eq!(requests[0].output_dir, klib_dir.to_string_lossy());
         assert_eq!(
             requests[0].args,
             vec![
@@ -509,8 +471,6 @@ mod tests {
         );
 
         assert_eq!(requests[1].compiler_target, CompilerTarget::Js);
-        assert_eq!(requests[1].compiler_jar_files, expected_jars);
-        assert_eq!(requests[1].output_dir, js_dir.to_string_lossy());
         assert_eq!(
             requests[1].args,
             vec![
@@ -533,13 +493,13 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let out = dir.path();
         let env = test_compiler_env();
-        let executor = FakeExecutor::new(&[0, 0]);
+        let mut executor = FakeExecutor::new(&[0, 0]);
         let mut custom_args = BTreeMap::new();
         custom_args.insert(Compiler::JsPhase1, vec!["-nowarn".to_string()]);
         custom_args.insert(Compiler::JsPhase2, vec!["-Xjs-strict".to_string()]);
 
         let response = block_on(compile_js(
-            &executor,
+            &mut executor,
             &env,
             "fun main() {}".to_string(),
             out,
@@ -595,12 +555,12 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let out = dir.path();
         let env = test_compiler_env();
-        let executor = FakeExecutor::new(&[0, 0]);
+        let mut executor = FakeExecutor::new(&[0, 0]);
         let code =
             "// FILE: a.kt\nval answer = 42\n// FILE: b.kt\nfun main() { println(answer) }\n";
 
         block_on(compile_js(
-            &executor,
+            &mut executor,
             &env,
             code.to_string(),
             out,
@@ -635,10 +595,10 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let out = dir.path();
         let env = test_compiler_env();
-        let executor = FakeExecutor::new(&[0, 0]);
+        let mut executor = FakeExecutor::new(&[0, 0]);
 
         block_on(compile_js(
-            &executor,
+            &mut executor,
             &env,
             "fun main() {}".to_string(),
             out,
@@ -673,10 +633,10 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let out = dir.path();
         let env = test_compiler_env();
-        let executor = FakeExecutor::new(&[1]);
+        let mut executor = FakeExecutor::new(&[1]);
 
         let response = block_on(compile_js(
-            &executor,
+            &mut executor,
             &env,
             "fun main( {".to_string(),
             out,
@@ -689,66 +649,6 @@ mod tests {
         let requests = executor.requests.lock().unwrap();
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0].compiler_target, CompilerTarget::Js);
-    }
-
-    #[test]
-    fn test_build_request_kt_to_js_klib() {
-        let env = test_compiler_env();
-        let klib_dir = PathBuf::from("build/klib");
-        let extra_args = vec![
-            "sources/main.kt".to_string(),
-            "-ir-output-name".to_string(),
-            "main".to_string(),
-        ];
-
-        let req = build_request(
-            CompilerTarget::Js,
-            env.jar_files(),
-            &klib_dir,
-            extra_args.clone(),
-        );
-
-        assert_eq!(req.compiler_target, CompilerTarget::Js);
-        assert_eq!(
-            req.compiler_jar_files,
-            vec![
-                "/kotlinc/lib/kotlin-compiler.jar",
-                "/kotlinc/lib/kotlin-stdlib.jar",
-            ]
-        );
-        assert_eq!(req.output_dir, "build/klib");
-        assert_eq!(req.args, extra_args);
-        assert!(!req.cwd.is_empty());
-    }
-
-    #[test]
-    fn test_build_request_klib_to_js() {
-        let env = test_compiler_env();
-        let js_dir = PathBuf::from("build/js");
-        let extra_args = vec![
-            "-Xir-produce-js".to_string(),
-            "-ir-output-name".to_string(),
-            "main".to_string(),
-        ];
-
-        let req = build_request(
-            CompilerTarget::Js,
-            env.jar_files(),
-            &js_dir,
-            extra_args.clone(),
-        );
-
-        assert_eq!(req.compiler_target, CompilerTarget::Js);
-        assert_eq!(
-            req.compiler_jar_files,
-            vec![
-                "/kotlinc/lib/kotlin-compiler.jar",
-                "/kotlinc/lib/kotlin-stdlib.jar",
-            ]
-        );
-        assert_eq!(req.output_dir, "build/js");
-        assert_eq!(req.args, extra_args);
-        assert!(!req.cwd.is_empty());
     }
 
     #[test]

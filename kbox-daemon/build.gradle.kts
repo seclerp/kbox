@@ -77,7 +77,11 @@ application {
     // - JEP 454: Foreign Function & Memory API
     // - JEP 472: Prepare to Restrict the Use of JNI
     applicationDefaultJvmArgs = listOf(
-        "--enable-native-access=ALL-UNNAMED"
+        "--enable-native-access=ALL-UNNAMED",
+        // stdout is the protocol channel: keep the JVM's own output on stderr
+        "-Xlog:disable",
+        "-Xlog:all=warning:stderr",
+        "-XX:+DisplayVMOutputToStderr",
     )
 }
 

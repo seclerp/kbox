@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Parser;
-use kbox_core::env::{KBOX_DAEMON_PORT, KOTLINC_SOURCES};
+use kbox_core::env::KOTLINC_SOURCES;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -13,14 +13,6 @@ use kbox_core::env::{KBOX_DAEMON_PORT, KOTLINC_SOURCES};
     about = "Local Kotlin/JS compiler lab. Opens the kbox desktop workbench."
 )]
 struct Cli {
-    #[arg(
-        short,
-        long,
-        env = KBOX_DAEMON_PORT,
-        help = "Port of the kbox-daemon gRPC server"
-    )]
-    port: Option<u16>,
-
     #[arg(
         long,
         env = KOTLINC_SOURCES,
@@ -44,7 +36,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
 
-    ui::run(cli.port, cli.kotlinc_sources);
+    ui::run(cli.kotlinc_sources);
     ExitCode::SUCCESS
 }
 
@@ -122,13 +114,5 @@ mod tests {
             cli.kotlinc_sources,
             Some(PathBuf::from("/flag/path/to/kotlin"))
         );
-    }
-
-    #[test]
-    fn subcommands_are_rejected() {
-        let _guard = ENV_LOCK.lock().unwrap();
-        for removed in ["ui", "daemon-status", "js"] {
-            assert!(Cli::try_parse_from(["kbox", removed]).is_err(), "{removed}");
-        }
     }
 }

@@ -214,7 +214,6 @@ impl Render for Workspace {
 #[cfg(test)]
 mod tests {
     use gpui_kit::{AppContext as _, TestAppContext, WindowOptions};
-    use kbox_daemon_client::service::DaemonService;
 
     use super::Workspace;
 
@@ -227,7 +226,7 @@ mod tests {
             .unwrap_or_else(|e| e.into_inner());
         cx.update(|cx| {
             crate::init(cx);
-            crate::AppState::init(DaemonService::offline("test daemon unavailable"), None, cx);
+            crate::AppState::init(None, cx);
         });
         let (window, _) = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
@@ -256,7 +255,7 @@ mod tests {
 
         cx.update(|cx| {
             crate::init(cx);
-            crate::AppState::init(DaemonService::offline("test daemon unavailable"), None, cx);
+            crate::AppState::init(None, cx);
         });
         let (_, workspace) = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
@@ -288,7 +287,7 @@ mod tests {
 
         cx.update(|cx| {
             crate::init(cx);
-            crate::AppState::init(DaemonService::offline("test daemon unavailable"), None, cx);
+            crate::AppState::init(None, cx);
         });
         let (window, workspace) = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
