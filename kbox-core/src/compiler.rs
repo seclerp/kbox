@@ -321,7 +321,7 @@ mod tests {
     use std::sync::Mutex;
     use std::task::{Context, Poll, Waker};
 
-    /// Fake backend: records requests and answers with scripted exit codes, without a daemon.
+    /// Fake backend: records requests and answers with scripted exit codes, without a session runner.
     struct FakeExecutor {
         exit_codes: Vec<i32>,
         requests: Mutex<Vec<CompileRequest>>,

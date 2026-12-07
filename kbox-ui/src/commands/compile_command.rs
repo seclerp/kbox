@@ -7,7 +7,7 @@ use anyhow::{Error, anyhow};
 use async_trait::async_trait;
 use gpui_kit::{AsyncApp, Context, Entity};
 use kbox_core::{CompileResponse, Compiler, PipelineResponse, compile_js};
-use kbox_daemon_client::session::CompilerSession;
+use kbox_session_runner_client::session::CompilerSession;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use tempfile::tempdir;

@@ -68,13 +68,13 @@ jobs:
 
       - name: Check generated Protocol.kt is up to date
         run: |
-          git ls-files --error-unmatch kbox-daemon/src/main/kotlin/runner/Protocol.kt
-          typeshare kbox-daemon-client/src --lang=kotlin --java-package=dev.kbox.daemon.runner --output-file=kbox-daemon/src/main/kotlin/runner/Protocol.kt
-          git diff --exit-code -- kbox-daemon/src/main/kotlin/runner/Protocol.kt
+          git ls-files --error-unmatch kbox-session-runner/src/main/kotlin/Protocol.kt
+          typeshare kbox-session-runner-client/src --lang=kotlin --java-package=dev.kbox.session.runner --output-file=kbox-session-runner/src/main/kotlin/Protocol.kt
+          git diff --exit-code -- kbox-session-runner/src/main/kotlin/Protocol.kt
 
-      - name: Build & Test Kotlin Daemon
+      - name: Build & Test Kotlin Session Runner
         run: |
-          cd kbox-daemon
+          cd kbox-session-runner
           ./gradlew check installDist --no-daemon
 
       - name: Check Rust Formatting

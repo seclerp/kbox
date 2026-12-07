@@ -65,9 +65,9 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
-      - name: Build Daemon Distribution
+      - name: Build Session Runner Distribution
         run: |
-          cd kbox-daemon
+          cd kbox-session-runner
           ./gradlew installDist --no-daemon
 
       - name: Build Rust Binary (Release)
@@ -77,9 +77,9 @@ jobs:
         if: runner.os != 'Windows'
         run: |
           PKG_NAME="kbox-${{ github.ref_name }}-${{ matrix.target }}"
-          mkdir -p "dist/${PKG_NAME}/daemon"
+          mkdir -p "dist/${PKG_NAME}/session-runner"
           cp "target/${{ matrix.target }}/release/kbox" "dist/${PKG_NAME}/"
-          cp -r kbox-daemon/build/install/kbox-daemon/* "dist/${PKG_NAME}/daemon/"
+          cp -r kbox-session-runner/build/install/kbox-session-runner/* "dist/${PKG_NAME}/session-runner/"
           cp README.md LICENSE "dist/${PKG_NAME}/"
           tar -czvf "dist/${PKG_NAME}.tar.gz" -C dist "${PKG_NAME}"
           echo "ARCHIVE_PATH=dist/${PKG_NAME}.tar.gz" >> $GITHUB_ENV
@@ -89,9 +89,9 @@ jobs:
         shell: pwsh
         run: |
           $pkgName = "kbox-${{ github.ref_name }}-${{ matrix.target }}"
-          New-Item -ItemType Directory -Force -Path "dist/$pkgName/daemon"
+          New-Item -ItemType Directory -Force -Path "dist/$pkgName/session-runner"
           Copy-Item "target/${{ matrix.target }}/release/kbox.exe" -Destination "dist/$pkgName/"
-          Copy-Item -Recurse "kbox-daemon/build/install/kbox-daemon/*" -Destination "dist/$pkgName/daemon/"
+          Copy-Item -Recurse "kbox-session-runner/build/install/kbox-session-runner/*" -Destination "dist/$pkgName/session-runner/"
           Copy-Item "README.md", "LICENSE" -Destination "dist/$pkgName/"
           Compress-Archive -Path "dist/$pkgName" -DestinationPath "dist/$pkgName.zip"
           echo "ARCHIVE_PATH=dist/$pkgName.zip" >> $env:GITHUB_ENV

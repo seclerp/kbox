@@ -1,14 +1,14 @@
-/// Skips building the kbox-daemon distribution during build.
-pub const KBOX_SKIP_DAEMON_BUILD: &str = "KBOX_SKIP_DAEMON_BUILD";
+/// Skips building the kbox-session-runner distribution during build.
+pub const KBOX_SKIP_SESSION_RUNNER_BUILD: &str = "KBOX_SKIP_SESSION_RUNNER_BUILD";
 
-/// Path to the kbox-daemon executable binary.
-pub const KBOX_DAEMON_BIN: &str = "KBOX_DAEMON_BIN";
+/// Path to the kbox-session-runner executable binary.
+pub const KBOX_SESSION_RUNNER_BIN: &str = "KBOX_SESSION_RUNNER_BIN";
 
-/// Path to the log file for kbox-daemon output.
-pub const KBOX_DAEMON_LOG: &str = "KBOX_DAEMON_LOG";
+/// Path to the log file for kbox-session-runner output.
+pub const KBOX_SESSION_RUNNER_LOG: &str = "KBOX_SESSION_RUNNER_LOG";
 
-/// Compile-time path to the built kbox-daemon executable.
-pub const KBOX_COMPILED_DAEMON_BIN: &str = "KBOX_COMPILED_DAEMON_BIN";
+/// Compile-time path to the built kbox-session-runner executable.
+pub const KBOX_COMPILED_SESSION_RUNNER_BIN: &str = "KBOX_COMPILED_SESSION_RUNNER_BIN";
 
 /// Path to the Kotlin repository root containing compiler sources/dist.
 pub const KOTLINC_SOURCES: &str = "KOTLINC_SOURCES";

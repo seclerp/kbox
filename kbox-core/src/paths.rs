@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::env::{KBOX_DAEMON_LOG, KBOX_SNIPPET_FILE};
+use crate::env::{KBOX_SESSION_RUNNER_LOG, KBOX_SNIPPET_FILE};
 
 /// Returns the base directory for kbox data (cache, logs, etc.).
 ///
@@ -15,40 +15,41 @@ pub fn kbox_data_dir() -> PathBuf {
         .unwrap_or_else(|_| std::env::temp_dir().join("kbox"))
 }
 
-/// Returns the path to the daemon log file.
+/// Returns the path to the session runner log file.
 ///
 /// Hierarchy:
-/// 1. `KBOX_DAEMON_LOG` environment variable (if set and non-empty)
-/// 2. `<kbox_data_dir>/daemon.log`
-pub fn daemon_log_path() -> PathBuf {
-    if let Ok(path) = std::env::var(KBOX_DAEMON_LOG)
+/// 1. `KBOX_SESSION_RUNNER_LOG` environment variable (if set and non-empty)
+/// 2. `<kbox_data_dir>/session-runner.log`
+pub fn session_runner_log_path() -> PathBuf {
+    if let Ok(path) = std::env::var(KBOX_SESSION_RUNNER_LOG)
         && !path.trim().is_empty()
     {
         return PathBuf::from(path);
     }
 
-    kbox_data_dir().join("daemon.log")
+    kbox_data_dir().join("session-runner.log")
 }
 
-/// Returns the platform-specific daemon binary name.
+/// Returns the platform-specific session runner binary name.
 ///
-/// - `"kbox-daemon.bat"` on Windows
-/// - `"kbox-daemon"` on all other platforms
-pub fn daemon_binary_name() -> &'static str {
+/// - `"kbox-session-runner.bat"` on Windows
+/// - `"kbox-session-runner"` on all other platforms
+pub fn session_runner_binary_name() -> &'static str {
     if cfg!(windows) {
-        "kbox-daemon.bat"
+        "kbox-session-runner.bat"
     } else {
-        "kbox-daemon"
+        "kbox-session-runner"
     }
 }
 
-/// Returns the directory where the Gradle-installed daemon binary lives,
+/// Returns the directory where the Gradle-installed session runner binary lives,
 /// relative to the compile-time `CARGO_MANIFEST_DIR`.
 ///
 /// This is the standard install location from `./gradlew installDist`:
-/// `<manifest_dir>/../kbox-daemon/build/install/kbox-daemon/bin`
-pub fn daemon_install_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../kbox-daemon/build/install/kbox-daemon/bin")
+/// `<manifest_dir>/../kbox-session-runner/build/install/kbox-session-runner/bin`
+pub fn session_runner_install_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../kbox-session-runner/build/install/kbox-session-runner/bin")
 }
 
 /// Returns the directory co-located with the current executable.

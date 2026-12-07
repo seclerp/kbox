@@ -2,7 +2,7 @@ use gpui_kit::{AppContext as _, AsyncApp, Context, Task, WeakEntity};
 use kbox_core::CompilerTarget;
 use kbox_core::compiler_args::CompilerArg;
 use kbox_core::compiler_env::CompilerEnvironment;
-use kbox_daemon_client::args_reader::read_compiler_args;
+use kbox_session_runner_client::args_reader::read_compiler_args;
 use std::path::PathBuf;
 
 /// The single compiler entity of the UI: the resolved compiler environment and its CLI flags.
@@ -94,13 +94,13 @@ mod tests {
         });
     }
 
-    /// A dist whose only compiler jar is the `@Argument` fixture of `kbox-daemon-client`.
+    /// A dist whose only compiler jar is the `@Argument` fixture of `kbox-session-runner-client`.
     fn fake_dist() -> tempfile::TempDir {
         let dir = tempfile::tempdir().expect("tempdir");
         let lib = dir.path().join("dist/lib");
         std::fs::create_dir_all(&lib).expect("lib");
         let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../kbox-daemon-client/tests/fixtures/fake-args.jar");
+            .join("../kbox-session-runner-client/tests/fixtures/fake-args.jar");
         std::fs::copy(fixture, lib.join("fake-args.jar")).expect("copy fixture jar");
         std::fs::write(lib.join("kotlin-stdlib.klib"), "").expect("stdlib");
         dir

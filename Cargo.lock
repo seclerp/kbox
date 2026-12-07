@@ -3962,7 +3962,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "kbox-daemon-client"
+name = "kbox-desktop"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "gpui-kit",
+ "kbox-core",
+ "kbox-ui",
+]
+
+[[package]]
+name = "kbox-session-runner-client"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -3977,16 +3987,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kbox-desktop"
-version = "0.1.0"
-dependencies = [
- "clap",
- "gpui-kit",
- "kbox-core",
- "kbox-ui",
-]
-
-[[package]]
 name = "kbox-ui"
 version = "0.1.0"
 dependencies = [
@@ -3996,7 +3996,7 @@ dependencies = [
  "futures",
  "gpui-kit",
  "kbox-core",
- "kbox-daemon-client",
+ "kbox-session-runner-client",
  "log",
  "lsp-types",
  "notify",

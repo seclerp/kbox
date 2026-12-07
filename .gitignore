@@ -1,6 +1,6 @@
-# Shared ignores (Rust and IntelliJ rules live here; Gradle-specific rules in kbox-daemon/.gitignore).
+# Shared ignores (Rust and IntelliJ rules live here; Gradle-specific rules in kbox-session-runner/.gitignore).
 
-# JetBrains IDE projects (root workspace in RustRover/IntelliJ IDEA, kbox-daemon standalone)
+# JetBrains IDE projects (root workspace in RustRover/IntelliJ IDEA, kbox-session-runner standalone)
 .idea/*
 
 # Whitelist shared, machine-independent project configurations

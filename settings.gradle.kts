@@ -1,5 +1,5 @@
-// Root composite build: lets IntelliJ IDEA auto-import kbox-daemon when the repo root is opened.
-// kbox-daemon stays a standalone Gradle build and can still be opened on its own.
+// Root composite build: lets IntelliJ IDEA auto-import kbox-session-runner when the repo root is opened.
+// kbox-session-runner stays a standalone Gradle build and can still be opened on its own.
 rootProject.name = "kbox"
 
-includeBuild("kbox-daemon")
+includeBuild("kbox-session-runner")
