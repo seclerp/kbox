@@ -7,7 +7,7 @@ use gpui_kit::{AnyWindowHandle, App, AppContext as _, Context, Entity, WeakEntit
 use crate::file_view::{Content, FileView};
 
 /// The set of output files currently open as central tabs, and the handles an
-/// [`crate::commands::OpenFileCommand`](crate::OpenFileCommand) needs to
+/// [`crate::commands::OpenFileCommand`] needs to
 /// place tabs: the dock area owns the tab UI, this model owns the
 /// file-to-tab mapping.
 ///
@@ -123,9 +123,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn one_tab_per_file_across_close_and_reopen(cx: &mut TestAppContext) {
-        // `crate::init` installs the process-global Dispatchers; serialize
-        // with the dispatchers tests while this test installs and resets it.
-        let _guard = crate::dispatchers::TEST_MUTEX
+        let _guard = crate::workspace::SNIPPET_FILE_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         cx.update(|cx| {
@@ -179,7 +177,5 @@ mod tests {
             .update(|cx| docs.read(cx).view(&path, cx))
             .expect("reopened");
         assert_ne!(first.entity_id(), third.entity_id());
-
-        crate::dispatchers::Dispatchers::reset();
     }
 }

@@ -34,15 +34,13 @@ pub enum LogEvent {
 }
 
 #[derive(Default)]
-pub struct LogModel {
-    entries: Vec<LogEntry>,
-}
+pub struct LogModel;
 
 impl EventEmitter<LogEvent> for LogModel {}
 
 impl LogModel {
     pub fn new() -> Self {
-        Self::default()
+        Self
     }
 
     pub fn clear(&mut self, cx: &mut Context<Self>) {
@@ -71,16 +69,8 @@ impl LogModel {
         self.append(LogLevel::Info, message, cx);
     }
 
-    pub fn warn(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
-        self.append(LogLevel::Warn, message, cx);
-    }
-
     pub fn error(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
         self.append(LogLevel::Error, message, cx);
-    }
-
-    pub fn entries(&self) -> &[LogEntry] {
-        &self.entries
     }
 }
 

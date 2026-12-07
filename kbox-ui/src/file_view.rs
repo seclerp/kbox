@@ -111,11 +111,6 @@ impl FileView {
         }
     }
 
-    /// The file this view was opened for.
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
     /// The file's base name, the tab label.
     fn file_name(&self) -> SharedString {
         self.path

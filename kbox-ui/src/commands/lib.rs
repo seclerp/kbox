@@ -55,8 +55,7 @@ impl CommandDispatcher {
 
 #[cfg(test)]
 mod tests {
-    use super::CommandDispatcher;
-    use crate::Command;
+    use super::{Command, CommandDispatcher};
     use anyhow::{Error, anyhow};
     use async_trait::async_trait;
     use gpui_kit::{AsyncApp, TestAppContext};

@@ -1,12 +1,13 @@
 use std::rc::Rc;
 
+use crate::AppState;
 use crate::args_editor::ArgsEditor;
+use crate::commands::{CommandDispatcher, CompileCommand};
 use crate::compiler_args::{parse_args, stage_label};
 use crate::log_panel::LogPanel;
 use crate::outputs_panel::OutputsPanel;
 use crate::source_editor::SourceEditorPanel;
 use crate::status_line::StatusLine;
-use crate::{AppState, CommandDispatcher, CompileCommand};
 use gpui_kit::base::v_flex;
 use gpui_kit::component::{
     Icon, IconName, TitleBar,
@@ -21,6 +22,11 @@ use std::collections::BTreeMap;
 
 /// Key context of the dock region; dock actions are bound only inside it.
 const DOCK_CONTEXT: &str = "Dock";
+
+/// Serializes tests that build a [`Workspace`]: it loads and saves the snippet
+/// through the process-global `KBOX_SNIPPET_FILE`, which some tests repoint.
+#[cfg(test)]
+pub(crate) static SNIPPET_FILE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub(crate) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -215,15 +221,11 @@ impl Render for Workspace {
 mod tests {
     use gpui_kit::{AppContext as _, TestAppContext, WindowOptions};
 
-    use super::Workspace;
+    use super::{SNIPPET_FILE_LOCK, Workspace};
 
     #[gpui_kit::test]
     fn workspace_window_opens(cx: &mut TestAppContext) {
-        // crate::init installs the process-global Dispatchers; serialize
-        // with the dispatchers tests while this test installs and resets it.
-        let _guard = crate::dispatchers::TEST_MUTEX
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _guard = SNIPPET_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         cx.update(|cx| {
             crate::init(cx);
             crate::AppState::init(None, cx);
@@ -237,14 +239,11 @@ mod tests {
         cx.run_until_parked();
         cx.update_window(window, |_, window, _| window.refresh())
             .expect("window is still open");
-        crate::dispatchers::Dispatchers::reset();
     }
 
     #[gpui_kit::test]
     fn workspace_loads_last_snippet(cx: &mut TestAppContext) {
-        let _guard = crate::dispatchers::TEST_MUTEX
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _guard = SNIPPET_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().expect("tempdir");
         let snippet_path = dir.path().join("snippet");
         let custom_code = "fun main() {\n    println(\"from file!\")\n}";
@@ -271,14 +270,11 @@ mod tests {
         unsafe {
             std::env::remove_var(kbox_core::env::KBOX_SNIPPET_FILE);
         }
-        crate::dispatchers::Dispatchers::reset();
     }
 
     #[gpui_kit::test]
     fn workspace_saves_snippet_on_window_close(cx: &mut TestAppContext) {
-        let _guard = crate::dispatchers::TEST_MUTEX
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _guard = SNIPPET_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().expect("tempdir");
         let snippet_path = dir.path().join("saved_on_close_snippet");
         unsafe {
@@ -328,6 +324,5 @@ mod tests {
         unsafe {
             std::env::remove_var(kbox_core::env::KBOX_SNIPPET_FILE);
         }
-        crate::dispatchers::Dispatchers::reset();
     }
 }

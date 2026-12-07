@@ -11,8 +11,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 
+use crate::commands::{CommandDispatcher, OpenFileCommand};
 use crate::model::FileSystemModel;
-use crate::{AppState, CommandDispatcher, OpenFileCommand, theme};
+use crate::{AppState, theme};
 use kbox_core::fs::FileSystemNode;
 
 /// The OUTPUTS panel: a live tree of the files the compiler wrote.

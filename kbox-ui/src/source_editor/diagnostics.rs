@@ -14,6 +14,13 @@ impl Diagnostics {
     }
 
     /// Replaces all diagnostics and notifies observers.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "compile diagnostics are not wired into the editor yet; only tests feed it"
+        )
+    )]
     pub fn set(&mut self, items: Vec<Diagnostic>, cx: &mut Context<Self>) {
         self.items = items;
         cx.notify();
