@@ -6,19 +6,12 @@ edition.workspace = true
 [dependencies]
 kbox-core.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "process", "io-util"] }
-prost.workspace = true
-tonic.workspace = true
-tonic-prost.workspace = true
 anyhow.workspace = true
 zip.workspace = true
 cafebabe.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 typeshare.workspace = true
-
-[build-dependencies]
-tonic-prost-build.workspace = true
-protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
