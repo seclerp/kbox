@@ -1,0 +1,1 @@
+{"id":1,"method":"compile","params":{"target":"JS","args":["/tmp/kbox/sources/program/main.kt","-Xir-produce-klib-dir","-libraries","/kotlinc/lib/kotlin-stdlib-js.klib","-ir-output-dir","/tmp/kbox/build/klib","-ir-output-name","main"]}}

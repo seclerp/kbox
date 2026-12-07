@@ -1,0 +1,285 @@
+//! The kbox ↔ compiler-runner wire contract: one JSON object per line over the runner's
+//! stdin/stdout.
+//!
+//! Requests are `{"id","method","params"}`; replies are `{"id","result"}` or `{"id","error"}`
+//! and carry the request's `id`. Each operation is a [`Method`] variant paired with its own
+//! params and result types through a [`RunnerMethod`] impl, so the reply type follows from the
+//! request.
+//!
+//! This file is the only hand-written definition of the payloads. Items marked `#[typeshare]`
+//! are exported to the Kotlin runner as `kbox-daemon/src/main/kotlin/runner/Protocol.kt`,
+//! which is generated and committed, never edited by hand:
+//!
+//! ```text
+//! typeshare kbox-daemon-client/src --lang=kotlin --java-package=dev.kbox.daemon.runner --output-file=kbox-daemon/src/main/kotlin/runner/Protocol.kt
+//! ```
+//!
+//! Rules for everything in this file:
+//! - Enums stay unit-only ([`Method`], [`WireTarget`], [`WireSeverity`]). A new operation is a
+//!   new [`Method`] variant with its own params and result structs plus a [`RunnerMethod`] impl,
+//!   never a data-carrying enum. The Kotlin side then needs a `RunnerHandler` method and golden
+//!   samples in `kbox-daemon/src/test/resources/protocol/`.
+//! - No `u64`/`i64`/`usize`/`isize`: typeshare rejects them, so the wire uses 32-bit integers.
+//!   A value that needs 64 bits must use `#[typeshare(serialized_as = "String")]`.
+//! - `Option` fields carry `skip_serializing_if = "Option::is_none"`, so Rust omits them the
+//!   same way kotlinx omits `= null` defaults and both sides emit identical lines.
+//! - Payload structs use `deny_unknown_fields`; kotlinx rejects unknown keys by default.
+//! - Doc comments on exported items are copied into `Protocol.kt` as-is, so they avoid Rust
+//!   intra-doc links.
+//! - The envelopes ([`RequestEnvelope`], [`ReplyEnvelope`]) are not exported. The hand-written
+//!   Kotlin envelopes must declare their fields in the same order: `id, method, params` and
+//!   `id, result, error`.
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use typeshare::typeshare;
+
+/// Operations the runner can execute.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Method {
+    Compile,
+}
+
+/// Params of the `compile` method: one compiler invocation.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CompileParams {
+    pub target: WireTarget,
+    pub args: Vec<String>,
+}
+
+/// Result of the `compile` method. Compile errors are reported here, as a non-zero exit code
+/// plus diagnostics, not as an error reply.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CompileResult {
+    pub exit_code: i32,
+    pub diagnostics: Vec<WireDiagnostic>,
+    /// Everything printed to `System.out` while the step ran.
+    pub stdout: String,
+    pub time_ms: u32,
+}
+
+/// The shared error shape of every method: the runner couldn't run the step.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WireError {
+    pub message: String,
+}
+
+/// One compiler message.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WireDiagnostic {
+    pub severity: WireSeverity,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<WireLocation>,
+}
+
+/// Source position of a diagnostic.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WireLocation {
+    pub path: String,
+    pub line: u32,
+    pub column: u32,
+    pub line_end: u32,
+    pub column_end: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_content: Option<String>,
+}
+
+/// Compiler backends the runner knows.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WireTarget {
+    #[serde(rename = "JS")]
+    Js,
+}
+
+/// Mirrors the runner's `compiler/DiagnosticSeverity.kt`.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum WireSeverity {
+    Info,
+    Warning,
+    StrongWarning,
+    Error,
+    Exception,
+    Logging,
+    Output,
+    Other,
+}
+
+/// Pairs a [`Method`] with its params and result types.
+pub trait RunnerMethod {
+    const METHOD: Method;
+    type Params: Serialize;
+    type Result: DeserializeOwned;
+}
+
+/// Marker for [`Method::Compile`].
+#[derive(Debug)]
+pub enum Compile {}
+
+impl RunnerMethod for Compile {
+    const METHOD: Method = Method::Compile;
+    type Params = CompileParams;
+    type Result = CompileResult;
+}
+
+/// A request line: `{"id","method","params"}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RequestEnvelope<P> {
+    pub id: u32,
+    pub method: Method,
+    pub params: P,
+}
+
+/// A reply line: `{"id","result"}` or `{"id","error"}`. A valid reply carries exactly one of
+/// `result` and `error`; the session rejects anything else.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReplyEnvelope<R> {
+    pub id: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<R>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<WireError>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const REQUEST: &str =
+        include_str!("../../kbox-daemon/src/test/resources/protocol/compile.request.json");
+    const RESULT: &str =
+        include_str!("../../kbox-daemon/src/test/resources/protocol/compile.result.json");
+    const ERROR: &str = include_str!("../../kbox-daemon/src/test/resources/protocol/error.json");
+
+    type CompileReply = ReplyEnvelope<<Compile as RunnerMethod>::Result>;
+
+    #[test]
+    fn compile_request_decodes_and_round_trips() {
+        let request: RequestEnvelope<CompileParams> =
+            serde_json::from_str(REQUEST.trim_end()).expect("decode request");
+
+        assert_eq!(request.id, 1);
+        assert_eq!(request.method, Method::Compile);
+        assert_eq!(request.params.target, WireTarget::Js);
+        assert_eq!(
+            request.params.args,
+            [
+                "/tmp/kbox/sources/program/main.kt",
+                "-Xir-produce-klib-dir",
+                "-libraries",
+                "/kotlinc/lib/kotlin-stdlib-js.klib",
+                "-ir-output-dir",
+                "/tmp/kbox/build/klib",
+                "-ir-output-name",
+                "main",
+            ]
+        );
+        assert_eq!(
+            serde_json::to_string(&request).expect("encode request"),
+            REQUEST.trim_end()
+        );
+    }
+
+    #[test]
+    fn compile_result_decodes_and_round_trips() {
+        let reply: CompileReply = serde_json::from_str(RESULT.trim_end()).expect("decode reply");
+
+        assert_eq!(reply.id, 1);
+        assert_eq!(reply.error, None);
+        let result = reply.result.as_ref().expect("result");
+        assert_eq!(result.exit_code, 1);
+        assert_eq!(result.time_ms, 120);
+        assert_eq!(result.stdout, "héllo ✓\n");
+
+        let severities: Vec<WireSeverity> = result.diagnostics.iter().map(|d| d.severity).collect();
+        assert_eq!(
+            severities,
+            [
+                WireSeverity::Error,
+                WireSeverity::Warning,
+                WireSeverity::Logging
+            ]
+        );
+        let second = result.diagnostics[1].location.as_ref().expect("location");
+        assert_eq!(second.line_content, None);
+        assert!(result.diagnostics[2].location.is_none());
+
+        assert_eq!(
+            serde_json::to_string(&reply).expect("encode reply"),
+            RESULT.trim_end()
+        );
+    }
+
+    #[test]
+    fn error_reply_decodes_and_round_trips() {
+        let reply: CompileReply = serde_json::from_str(ERROR.trim_end()).expect("decode reply");
+
+        assert_eq!(reply.result, None);
+        assert_eq!(
+            reply.error,
+            Some(WireError {
+                message: "Compilation execution failed: boom".to_string(),
+            })
+        );
+        assert_eq!(
+            serde_json::to_string(&reply).expect("encode reply"),
+            ERROR.trim_end()
+        );
+    }
+
+    #[test]
+    fn request_rejects_unknown_envelope_field() {
+        let line = r#"{"id":1,"method":"compile","params":{"target":"JS","args":[]},"extra":true}"#;
+
+        serde_json::from_str::<RequestEnvelope<CompileParams>>(line)
+            .expect_err("unknown envelope field must fail");
+    }
+
+    #[test]
+    fn params_reject_unknown_field() {
+        let line = r#"{"id":1,"method":"compile","params":{"target":"JS","args":[],"extra":true}}"#;
+
+        serde_json::from_str::<RequestEnvelope<CompileParams>>(line)
+            .expect_err("unknown params field must fail");
+    }
+
+    #[test]
+    fn diagnostic_rejects_unknown_field() {
+        let line = r#"{"id":1,"result":{"exitCode":0,"diagnostics":[{"severity":"INFO","message":"m","extra":true}],"stdout":"","timeMs":0}}"#;
+
+        serde_json::from_str::<CompileReply>(line).expect_err("unknown diagnostic field must fail");
+    }
+
+    #[test]
+    fn unknown_method_is_rejected() {
+        let line = r#"{"id":1,"method":"dump","params":{"target":"JS","args":[]}}"#;
+
+        serde_json::from_str::<RequestEnvelope<CompileParams>>(line)
+            .expect_err("unknown method must fail");
+    }
+
+    #[test]
+    fn compile_method_serializes_as_compile() {
+        assert_eq!(
+            serde_json::to_string(&<Compile as RunnerMethod>::METHOD).expect("encode method"),
+            "\"compile\""
+        );
+    }
+}

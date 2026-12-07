@@ -61,6 +61,17 @@ jobs:
         with:
           cache-on-failure: true
 
+      - name: Install typeshare-cli
+        uses: taiki-e/install-action@v2
+        with:
+          tool: typeshare-cli@1.13.4
+
+      - name: Check generated Protocol.kt is up to date
+        run: |
+          git ls-files --error-unmatch kbox-daemon/src/main/kotlin/runner/Protocol.kt
+          typeshare kbox-daemon-client/src --lang=kotlin --java-package=dev.kbox.daemon.runner --output-file=kbox-daemon/src/main/kotlin/runner/Protocol.kt
+          git diff --exit-code -- kbox-daemon/src/main/kotlin/runner/Protocol.kt
+
       - name: Build & Test Kotlin Daemon
         run: |
           cd kbox-daemon
