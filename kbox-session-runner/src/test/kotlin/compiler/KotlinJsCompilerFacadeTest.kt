@@ -6,6 +6,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -35,9 +36,7 @@ class KotlinJsCompilerFacadeTest {
                 )
                 val result = compiler.compile(args)
 
-                assertFalse(result.isSuccess)
-                assertTrue(result.hasErrors)
-                assertEquals("COMPILATION_ERROR", result.exitCode)
+                assertEquals(COMPILATION_ERROR, result.exitCode)
                 assertTrue(result.diagnostics.isNotEmpty())
 
                 val errorDiag = result.diagnostics.find { it.severity.isError }
@@ -80,9 +79,8 @@ class KotlinJsCompilerFacadeTest {
                 )
                 val result = compiler.compile(args)
 
-                assertTrue(result.isSuccess)
-                assertFalse(result.hasErrors)
-                assertEquals("OK", result.exitCode)
+                assertEquals(OK, result.exitCode)
+                assertFalse(result.diagnostics.any { it.severity.isError })
             } finally {
                 tempDir.deleteRecursively()
             }
@@ -115,8 +113,8 @@ class KotlinJsCompilerFacadeTest {
                 val result = compiler.compile(args)
 
                 println("Diagnostics for deprecated call: ${result.diagnostics}")
-                assertTrue(result.isSuccess)
-                val warningDiag = result.diagnostics.find { it.severity.isWarning && it.message.contains("old") }
+                assertEquals(OK, result.exitCode)
+                val warningDiag = result.diagnostics.find { it.severity in WARNINGS && it.message.contains("old") }
                 assertNotNull(warningDiag, "Expected a warning diagnostic for deprecated call")
                 assertTrue(warningDiag.message.contains("deprecated") || warningDiag.message.contains("old"))
                 assertNotNull(warningDiag.location)
@@ -133,9 +131,18 @@ class KotlinJsCompilerFacadeTest {
 
         createLocalSnapshotJsCompiler(dist.kotlincJarFiles).use { compiler ->
             val result = compiler.compile(listOf("-non-existent-compiler-argument-12345"))
-            assertFalse(result.isSuccess)
-            assertTrue(result.hasErrors)
+            assertNotEquals(OK, result.exitCode)
             assertTrue(result.diagnostics.any { it.severity.isError })
         }
+    }
+
+    private companion object {
+        /** `ExitCode.OK.code` in the Kotlin compiler. */
+        const val OK = 0
+
+        /** `ExitCode.COMPILATION_ERROR.code` in the Kotlin compiler. */
+        const val COMPILATION_ERROR = 1
+
+        val WARNINGS = setOf(DiagnosticSeverity.WARNING, DiagnosticSeverity.STRONG_WARNING)
     }
 }

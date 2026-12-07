@@ -12,7 +12,6 @@ class WireMapperTest {
 
     @Test
     fun testTargetMapping() {
-        assertEquals(WireTarget.Js, CompilerTarget.JS.toWire())
         assertEquals(CompilerTarget.JS, WireTarget.Js.toDomain())
     }
 
@@ -26,15 +25,6 @@ class WireMapperTest {
         assertEquals(WireSeverity.Logging, DiagnosticSeverity.LOGGING.toWire())
         assertEquals(WireSeverity.Output, DiagnosticSeverity.OUTPUT.toWire())
         assertEquals(WireSeverity.Other, DiagnosticSeverity.OTHER.toWire())
-
-        assertEquals(DiagnosticSeverity.INFO, WireSeverity.Info.toDomain())
-        assertEquals(DiagnosticSeverity.WARNING, WireSeverity.Warning.toDomain())
-        assertEquals(DiagnosticSeverity.STRONG_WARNING, WireSeverity.StrongWarning.toDomain())
-        assertEquals(DiagnosticSeverity.ERROR, WireSeverity.Error.toDomain())
-        assertEquals(DiagnosticSeverity.EXCEPTION, WireSeverity.Exception.toDomain())
-        assertEquals(DiagnosticSeverity.LOGGING, WireSeverity.Logging.toDomain())
-        assertEquals(DiagnosticSeverity.OUTPUT, WireSeverity.Output.toDomain())
-        assertEquals(DiagnosticSeverity.OTHER, WireSeverity.Other.toDomain())
     }
 
     @Test
@@ -53,7 +43,6 @@ class WireMapperTest {
             WireLocation("/path/to/File.kt", 42u, 10u, 43u, 25u, "val x = 123"),
             wire
         )
-        assertEquals(location, wire.toDomain())
     }
 
     @Test
@@ -63,7 +52,6 @@ class WireMapperTest {
         val wire = location.toWire()
         assertEquals(WireLocation("Test.kt", 1u, 5u, 1u, 5u, null), wire)
         assertNull(wire.lineContent)
-        assertEquals(location, wire.toDomain())
     }
 
     @Test
@@ -72,7 +60,6 @@ class WireMapperTest {
 
         val wire = location.toWire()
         assertEquals("", wire.path)
-        assertEquals(null, wire.toDomain().path)
     }
 
     @Test
@@ -107,7 +94,6 @@ class WireMapperTest {
             ),
             wire
         )
-        assertEquals(diagnostic, wire.toDomain())
     }
 
     @Test
@@ -117,6 +103,5 @@ class WireMapperTest {
         val wire = diagnostic.toWire()
         assertEquals(WireDiagnostic(WireSeverity.Logging, "Compilation finished", null), wire)
         assertNull(wire.location)
-        assertEquals(diagnostic, wire.toDomain())
     }
 }

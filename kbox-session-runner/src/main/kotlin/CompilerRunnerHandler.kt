@@ -29,7 +29,7 @@ class CompilerRunnerHandler(
         }
         val result = captured.value
         return CompileResult(
-            exitCode = result.exitCodeValue,
+            exitCode = result.exitCode,
             diagnostics = result.diagnostics.map { it.toWire() },
             stdout = captured.text,
             timeMs = elapsed.coerceIn(0L, UInt.MAX_VALUE.toLong()).toUInt()

@@ -42,12 +42,6 @@ class DynamicContext(val classLoader: ClassLoader) {
 
     fun findClass(className: String): Class<*> = Class.forName(className, true, classLoader)
 
-    fun findClassOrNull(className: String): Class<*>? = try {
-        Class.forName(className, true, classLoader)
-    } catch (_: ClassNotFoundException) {
-        null
-    }
-
     inline fun <reified T : Any> findClass(): Class<*> = findClass(T::class.java)
 
     /**

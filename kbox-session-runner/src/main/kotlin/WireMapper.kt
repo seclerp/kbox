@@ -5,10 +5,6 @@ import dev.kbox.session.runner.compiler.CompilerTarget
 import dev.kbox.session.runner.compiler.DiagnosticLocation
 import dev.kbox.session.runner.compiler.DiagnosticSeverity
 
-fun CompilerTarget.toWire(): WireTarget = when (this) {
-    CompilerTarget.JS -> WireTarget.Js
-}
-
 fun WireTarget.toDomain(): CompilerTarget = when (this) {
     WireTarget.Js -> CompilerTarget.JS
 }
@@ -24,19 +20,8 @@ fun DiagnosticSeverity.toWire(): WireSeverity = when (this) {
     DiagnosticSeverity.OTHER -> WireSeverity.Other
 }
 
-fun WireSeverity.toDomain(): DiagnosticSeverity = when (this) {
-    WireSeverity.Info -> DiagnosticSeverity.INFO
-    WireSeverity.Warning -> DiagnosticSeverity.WARNING
-    WireSeverity.StrongWarning -> DiagnosticSeverity.STRONG_WARNING
-    WireSeverity.Error -> DiagnosticSeverity.ERROR
-    WireSeverity.Exception -> DiagnosticSeverity.EXCEPTION
-    WireSeverity.Logging -> DiagnosticSeverity.LOGGING
-    WireSeverity.Output -> DiagnosticSeverity.OUTPUT
-    WireSeverity.Other -> DiagnosticSeverity.OTHER
-}
-
 /**
- * The wire `path` is required, so an absent path is sent as an empty string and read back as `null`.
+ * The wire `path` is required, so an absent path is sent as an empty string.
  */
 fun DiagnosticLocation.toWire(): WireLocation = WireLocation(
     path = path.orEmpty(),
@@ -47,23 +32,8 @@ fun DiagnosticLocation.toWire(): WireLocation = WireLocation(
     lineContent = lineContent
 )
 
-fun WireLocation.toDomain(): DiagnosticLocation = DiagnosticLocation(
-    path = path.ifEmpty { null },
-    line = line.toInt(),
-    column = column.toInt(),
-    lineEnd = lineEnd.toInt(),
-    columnEnd = columnEnd.toInt(),
-    lineContent = lineContent
-)
-
 fun CompilerDiagnostic.toWire(): WireDiagnostic = WireDiagnostic(
     severity = severity.toWire(),
     message = message,
     location = location?.toWire()
-)
-
-fun WireDiagnostic.toDomain(): CompilerDiagnostic = CompilerDiagnostic(
-    severity = severity.toDomain(),
-    message = message,
-    location = location?.toDomain()
 )

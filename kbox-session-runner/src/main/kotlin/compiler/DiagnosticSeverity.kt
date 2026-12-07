@@ -11,7 +11,6 @@ enum class DiagnosticSeverity {
     OTHER;
 
     val isError: Boolean get() = this == ERROR || this == EXCEPTION
-    val isWarning: Boolean get() = this == WARNING || this == STRONG_WARNING
 
     companion object {
         fun fromSeverityName(name: String): DiagnosticSeverity =
