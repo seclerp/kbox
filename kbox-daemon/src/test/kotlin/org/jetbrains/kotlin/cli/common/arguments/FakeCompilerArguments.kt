@@ -1,5 +1,8 @@
 package org.jetbrains.kotlin.cli.common.arguments
 
+// The compiled classes of this file are the source of the Rust fixture
+// `kbox-daemon-client/tests/fixtures/fake-args.jar`.
+//
 // Test-only fakes of the Kotlin compiler's argument classes, declared under their real FQNs.
 // They mirror the shape of the real `@Argument` annotation and the
 // `K2JSCompilerArguments` -> `CommonCompilerArguments` -> `CommonToolArguments` hierarchy,

@@ -10,7 +10,12 @@ prost.workspace = true
 tonic.workspace = true
 tonic-prost.workspace = true
 anyhow.workspace = true
+zip.workspace = true
+cafebabe.workspace = true
 
 [build-dependencies]
 tonic-prost-build.workspace = true
 protoc-bin-vendored.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
