@@ -230,13 +230,13 @@ mod tests {
             crate::init(cx);
             crate::AppState::init(None, cx);
         });
-        let (window, _) = cx.update(|cx| {
+        let opening = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
                 cx.new(|cx| Workspace::new(window, cx))
             })
-            .expect("open test window")
         });
         cx.run_until_parked();
+        let (window, _) = crate::test_support::ready(opening).expect("open test window");
         cx.update_window(window, |_, window, _| window.refresh())
             .expect("window is still open");
     }
@@ -256,13 +256,13 @@ mod tests {
             crate::init(cx);
             crate::AppState::init(None, cx);
         });
-        let (_, workspace) = cx.update(|cx| {
+        let opening = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
                 cx.new(|cx| Workspace::new(window, cx))
             })
-            .expect("open test window")
         });
         cx.run_until_parked();
+        let (_, workspace) = crate::test_support::ready(opening).expect("open test window");
 
         let code = cx.read(|cx| workspace.read(cx).source.read(cx).code(cx));
         assert_eq!(code, custom_code);
@@ -285,13 +285,13 @@ mod tests {
             crate::init(cx);
             crate::AppState::init(None, cx);
         });
-        let (window, workspace) = cx.update(|cx| {
+        let opening = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
                 cx.new(|cx| Workspace::new(window, cx))
             })
-            .expect("open test window")
         });
         cx.run_until_parked();
+        let (window, workspace) = crate::test_support::ready(opening).expect("open test window");
 
         let new_code = "fun savedOnExit() = 123";
         cx.update_window(window, |_, window, cx| {

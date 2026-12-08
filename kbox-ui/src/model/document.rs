@@ -130,16 +130,14 @@ mod tests {
             crate::init(cx);
             crate::AppState::init(None, cx);
         });
-        let (window, docs) = cx.update(|cx| {
-            let (window, _) = gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
                 cx.new(|cx| crate::Workspace::new(window, cx))
             })
-            .expect("open test window");
-            (
-                window,
-                cx.global::<crate::AppState>().open_documents.clone(),
-            )
         });
+        cx.run_until_parked();
+        let (window, _) = crate::test_support::ready(opening).expect("open test window");
+        let docs = cx.read(|cx| cx.global::<crate::AppState>().open_documents.clone());
 
         let dir = tempdir().expect("tempdir");
         let path = dir.path().join("main.mjs");

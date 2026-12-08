@@ -144,13 +144,13 @@ mod tests {
     #[gpui_kit::test]
     fn diagnostics_reach_the_editor_once(cx: &mut TestAppContext) {
         cx.update(crate::init);
-        let (window, source) = cx.update(|cx| {
+        let opening = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
                 cx.new(|cx| SourceEditorPanel::new(None, window, cx))
             })
-            .expect("open test window")
         });
         cx.run_until_parked();
+        let (window, source) = crate::test_support::ready(opening).expect("open test window");
 
         let editor = cx.read(|cx| source.read(cx).editor.clone());
         let notifications = Rc::new(Cell::new(0));

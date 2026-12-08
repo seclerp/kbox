@@ -20,7 +20,7 @@ pub fn run(kotlinc_sources: Option<PathBuf>) {
             window.set_window_title("kbox");
             cx.new(|cx| Workspace::new(window, cx))
         })
-        .expect("failed to open the kbox window");
+        .detach_and_log_err(cx);
 
         // kbox has a single window; closing it ends the app.
         cx.on_window_closed(|cx, _| cx.quit()).detach();

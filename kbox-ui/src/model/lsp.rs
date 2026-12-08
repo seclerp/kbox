@@ -127,12 +127,13 @@ mod tests {
             );
         });
 
-        let (window, _) = cx.update(|cx| {
+        let opening = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
                 cx.new(|_| gpui_kit::Empty)
             })
-            .expect("open test window")
         });
+        cx.run_until_parked();
+        let (window, _) = crate::test_support::ready(opening).expect("open test window");
 
         cx.update(|cx| {
             assert!(provider.is_completion_trigger(0, "-", cx));
