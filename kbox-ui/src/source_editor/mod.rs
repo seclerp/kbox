@@ -3,7 +3,8 @@ mod diagnostics;
 pub use diagnostics::Diagnostics;
 use gpui_kit::base::{dock::Panel as BasePanel, dock::PanelEvent, h_flex};
 use gpui_kit::component::{
-    ActiveTheme as _,
+    ActiveTheme as _, Icon, Sizable as _,
+    button::{Button, ButtonVariants as _},
     dock::Panel,
     highlighter::Language,
     input::{Editor, EditorState, TabSize},
@@ -23,6 +24,7 @@ pub struct SourceEditorPanel {
     pub(crate) editor: Entity<EditorState>,
     diagnostics: Entity<Diagnostics>,
     title: SharedString,
+    active: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -65,6 +67,7 @@ impl SourceEditorPanel {
             editor,
             diagnostics,
             title: "Source".into(),
+            active: false,
             _subscriptions,
         }
     }
@@ -72,6 +75,43 @@ impl SourceEditorPanel {
     /// Current contents of the source buffer.
     pub fn code(&self, cx: &App) -> String {
         self.editor.read(cx).value().to_string()
+    }
+
+    pub fn reset_to_template(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor
+            .update(cx, |editor, cx| editor.replace_all(TEMPLATE, window, cx));
+        self.editor.focus_handle(cx).focus(window, cx);
+    }
+
+    /// Tab-title button that resets the source to the template while the
+    /// Source tab is displayed; on a background tab it is dimmed and acts as
+    /// plain tab title.
+    fn reset_button(&self, cx: &mut Context<Self>) -> Button {
+        // Not `disabled`: a disabled button swallows the press, so the tab
+        // under it would never activate.
+        let button = Button::new("reset-source")
+            // Not a default icon: `crate::Assets` must keep bundling it.
+            .icon(Icon::new(gpui_kit::assets::IconName::RotateCcw))
+            .large()
+            .ghost()
+            .tab_stop(false)
+            .on_click(cx.listener(|this, _, window, cx| this.on_reset_click(window, cx)));
+        if self.active {
+            button.tooltip("Reset to template")
+        } else {
+            button.opacity(0.5)
+        }
+    }
+
+    /// Resets on the displayed tab; on a background tab it leaves the click to
+    /// the tab, which then activates.
+    fn on_reset_click(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.active {
+            return;
+        }
+        // The tab around the button must not handle the click too.
+        cx.stop_propagation();
+        self.reset_to_template(window, cx);
     }
 
     #[cfg_attr(
@@ -102,6 +142,12 @@ impl BasePanel for SourceEditorPanel {
     fn closable(&self, _cx: &App) -> bool {
         false
     }
+
+    fn set_active(&mut self, active: bool, _: &mut Window, cx: &mut Context<Self>) {
+        self.active = active;
+        // Redraws the tab title, which reads this panel.
+        cx.notify();
+    }
 }
 
 impl Panel for SourceEditorPanel {
@@ -110,6 +156,7 @@ impl Panel for SourceEditorPanel {
         h_flex()
             .gap_1p5()
             .text_color(theme::panel_title_color(focused, cx))
+            .child(self.reset_button(cx))
             .child(
                 div()
                     .text_size(FIXED_TAB_GLYPH_SIZE)
@@ -135,11 +182,114 @@ impl Render for SourceEditorPanel {
 mod tests {
     use std::{cell::Cell, rc::Rc};
 
-    use gpui_kit::component::{highlighter::Diagnostic, input::Position};
+    use gpui_kit::base::dock::Panel as BasePanel;
+    use gpui_kit::component::{
+        highlighter::Diagnostic,
+        input::{Position, Undo},
+    };
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{AppContext as _, TestAppContext, WindowOptions};
 
-    use super::SourceEditorPanel;
+    use super::{SourceEditorPanel, TEMPLATE};
+
+    #[gpui_kit::test]
+    fn reset_restores_template(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| {
+                    SourceEditorPanel::new(Some("fun custom() = 1".to_string()), window, cx)
+                })
+            })
+        });
+        cx.run_until_parked();
+        let (window, source) = crate::test_support::ready(opening).expect("open test window");
+
+        cx.update_window(window, |_, window, cx| {
+            source.update(cx, |source, cx| source.reset_to_template(window, cx));
+        })
+        .expect("update test window");
+        cx.run_until_parked();
+
+        let code = cx.read(|cx| source.read(cx).code(cx));
+        assert_eq!(code, TEMPLATE);
+    }
+
+    #[gpui_kit::test]
+    fn reset_is_undoable(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let custom = "fun custom() = 1";
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| SourceEditorPanel::new(Some(custom.to_string()), window, cx))
+            })
+        });
+        cx.run_until_parked();
+        let (window, source) = crate::test_support::ready(opening).expect("open test window");
+
+        cx.update_window(window, |_, window, cx| {
+            source.update(cx, |source, cx| source.reset_to_template(window, cx));
+            window.render_frame(cx);
+            window.dispatch_action(Box::new(Undo), cx);
+        })
+        .expect("update test window");
+        cx.run_until_parked();
+
+        let code = cx.read(|cx| source.read(cx).code(cx));
+        assert_eq!(code, custom);
+    }
+
+    #[gpui_kit::test]
+    fn reset_button_follows_tab_activity(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| SourceEditorPanel::new(None, window, cx))
+            })
+        });
+        cx.run_until_parked();
+        let (window, source) = crate::test_support::ready(opening).expect("open test window");
+
+        assert!(
+            !cx.read(|cx| source.read(cx).active),
+            "inactive until displayed"
+        );
+
+        for active in [true, false] {
+            cx.update_window(window, |_, window, cx| {
+                source.update(cx, |source, cx| {
+                    BasePanel::set_active(source, active, window, cx)
+                });
+            })
+            .expect("update test window");
+            assert_eq!(cx.read(|cx| source.read(cx).active), active);
+        }
+    }
+
+    #[gpui_kit::test]
+    fn reset_click_only_resets_displayed_tab(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let custom = "fun custom() = 1";
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| SourceEditorPanel::new(Some(custom.to_string()), window, cx))
+            })
+        });
+        cx.run_until_parked();
+        let (window, source) = crate::test_support::ready(opening).expect("open test window");
+
+        for (active, expected) in [(false, custom), (true, TEMPLATE)] {
+            cx.update_window(window, |_, window, cx| {
+                source.update(cx, |source, cx| {
+                    BasePanel::set_active(source, active, window, cx);
+                    source.on_reset_click(window, cx);
+                });
+            })
+            .expect("update test window");
+            cx.run_until_parked();
+            assert_eq!(cx.read(|cx| source.read(cx).code(cx)), expected);
+        }
+    }
 
     #[gpui_kit::test]
     fn diagnostics_reach_the_editor_once(cx: &mut TestAppContext) {
