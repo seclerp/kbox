@@ -12,7 +12,7 @@ use gpui_kit::component::{
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, HighlightStyle,
     Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
-    Render, Styled as _, Subscription, UnderlineStyle, Window, div, px,
+    Render, Styled as _, Subscription, UnderlineStyle, Window, div, point, px,
 };
 
 use crate::model::log::{LogEntry, LogEvent, LogLevel};
@@ -115,14 +115,37 @@ impl LogPanel {
             urls.push((range, path_to_file_url(&entry.message[path])));
         }
 
-        self.editor.update(cx, |state, cx| {
-            state.set_selected_range(line_start..line_start, cx);
-            state.insert(format!("{prefix}{}\n", entry.message), window, cx);
-        });
+        let line = format!("{prefix}{}\n", entry.message);
+        self.editor
+            .update(cx, |state, cx| append_line(state, line, window, cx));
         // Append after the insert, so the ranges are validated against the new text.
         self.decorations.append(decorations, cx);
         self.urls.extend(urls);
     }
+}
+
+/// Append one preformatted line (ending in `\n`) to the editor and scroll
+/// the end into view.
+fn append_line(
+    state: &mut EditorState,
+    line: String,
+    window: &mut Window,
+    cx: &mut Context<EditorState>,
+) {
+    let line_start = state.text().len();
+    state.set_selected_range(line_start..line_start, cx);
+    state.insert(line, window, cx);
+
+    let rows = state.display_map().wrap_row_count();
+    let end_scroll = state
+        .line_height()
+        .map(|line_height| {
+            let content = line_height * rows as f32;
+            (state.input_bounds().size.height - content).min(px(0.))
+        })
+        .unwrap_or(px(0.));
+    let scroll = state.scroll_offset();
+    state.set_scroll_offset(point(scroll.x, end_scroll), cx);
 }
 
 /// The fixed-width `level: ` column, e.g. `info: `, `err:  ` (6 bytes).
@@ -218,6 +241,100 @@ impl Render for LogPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui_kit::{
+        AnyWindowHandle, Bounds, Point, TestAppContext, WindowBounds, WindowOptions, size,
+        test::TestWindowExt,
+    };
+
+    struct EditorFixture {
+        state: Entity<EditorState>,
+    }
+
+    impl Render for EditorFixture {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .child(Editor::new(&self.state).readonly(true).size_full())
+        }
+    }
+
+    fn open_editor(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<EditorState>) {
+        cx.update(|cx| {
+            let (window, fixture) = gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds {
+                        origin: Point::default(),
+                        size: size(px(800.), px(240.)),
+                    })),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| {
+                    let state = cx.new(|cx| {
+                        EditorState::new(window, cx)
+                            .line_number(false)
+                            .indent_guides(false)
+                            .soft_wrap(true)
+                            .default_value("")
+                    });
+                    cx.new(move |_| EditorFixture { state })
+                },
+            )
+            .expect("open test window");
+            (window, fixture.read(cx).state.clone())
+        })
+    }
+
+    /// The panel keeps the end visible: after appends, the caret — the end of
+    /// the text — sits inside the viewport, whether entries arrive one per
+    /// frame or batched.
+    #[gpui_kit::test]
+    fn appended_lines_scroll_to_the_end(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+
+        let (window, editor) = open_editor(cx);
+
+        // One entry per frame, the streaming case.
+        for i in 0..10 {
+            cx.update_window(window, |_, window, cx| {
+                editor.update(cx, |state, cx| {
+                    append_line(state, format!("info: entry {i}\n"), window, cx)
+                });
+                window.render_frame(cx);
+            })
+            .unwrap();
+        }
+
+        // One batch of entries in a single update, one frame after: the
+        // compile command appends a whole diagnostic list at once.
+        cx.update_window(window, |_, window, cx| {
+            editor.update(cx, |state, cx| {
+                for i in 10..40 {
+                    append_line(state, format!("info: entry {i}\n"), window, cx);
+                }
+            });
+            window.render_frame(cx);
+        })
+        .unwrap();
+
+        cx.update_window(window, |_, _, cx| {
+            let geometry = editor
+                .read(cx)
+                .prepaint_caret_geometry()
+                .expect("the editor painted");
+            let viewport = geometry.input_bounds();
+            let caret = geometry.cursor_bounds();
+            let scroll = geometry.scroll_offset();
+            assert!(
+                caret.bottom() + scroll.y <= viewport.bottom(),
+                "caret bottom {} + scroll {} is below the viewport bottom {}",
+                caret.bottom(),
+                scroll.y,
+                viewport.bottom()
+            );
+        })
+        .unwrap();
+    }
 
     #[test]
     fn level_prefixes_are_six_ascii_bytes() {
