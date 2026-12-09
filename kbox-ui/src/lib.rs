@@ -2,6 +2,7 @@
 
 mod app_state;
 mod args_editor;
+mod assets;
 mod commands;
 mod compiler_args;
 mod file_view;
@@ -18,6 +19,7 @@ mod theme;
 mod workspace;
 
 pub use app_state::AppState;
+pub use assets::Assets;
 pub use workspace::Workspace;
 
 /// Initializes GPUI Kit, the kbox theme and key bindings. Call once, before opening a window.

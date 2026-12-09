@@ -1,9 +1,8 @@
 //! Desktop shell: owns the GPUI application loop and the main window.
 
-use gpui_kit::assets::Assets;
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
-use kbox_ui::{AppState, Workspace};
+use kbox_ui::{AppState, Assets, Workspace};
 use std::path::PathBuf;
 
 /// Runs the GPUI application on the current (main) thread until the window closes.
