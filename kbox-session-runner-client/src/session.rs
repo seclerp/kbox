@@ -595,7 +595,7 @@ mod tests {
         .expect("pipeline");
         eprintln!("Run wall time: {:?}", started.elapsed());
 
-        assert_eq!(response.klib.exit_code, 0, "{:?}", response.klib);
+        assert_eq!(response.klib[0].1.exit_code, 0, "{:?}", response.klib);
         let js = response.js.expect("js stage ran");
         assert_eq!(js.exit_code, 0, "{js:?}");
         // Without `-Xes-modules` among the args the compiler emits `main.js`, not `main.mjs`.

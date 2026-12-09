@@ -16,6 +16,7 @@ impl PreProcessedProgram {
 #[derive(Debug, PartialEq, Eq)]
 pub enum ProcessedItem {
     PlainText(String),
+    ModuleDirective(String, Vec<String>),
     FileDirective(String),
 }
 
@@ -36,7 +37,10 @@ pub fn preprocess_code(code: &str) -> Result<PreProcessedProgram, Error> {
     let mut pending_text_batch: Option<String> = None;
 
     for line in code.split_inclusive('\n') {
-        if let Some(file_directive) = parse_file_declaration(line)? {
+        if let Some(module_directive) = parse_module_declaration(line)? {
+            push_pending_text(&mut items, &mut pending_text_batch);
+            items.push(module_directive);
+        } else if let Some(file_directive) = parse_file_declaration(line)? {
             push_pending_text(&mut items, &mut pending_text_batch);
             items.push(file_directive);
             is_multi_file = true;
@@ -57,6 +61,29 @@ fn push_pending_text(items: &mut Vec<ProcessedItem>, pending_text_batch: &mut Op
     if let Some(text) = pending_text_batch.take() {
         items.push(ProcessedItem::PlainText(text));
     }
+}
+
+fn parse_module_declaration(line: &str) -> Result<Option<ProcessedItem>, Error> {
+    if let Some(module_definition) = line.strip_prefix("// MODULE:").map(|s| s.trim()) {
+        if module_definition.is_empty() {
+            return Err(anyhow!("Module name can't be empty"));
+        }
+
+        let (name, rest) = module_definition
+            .split_once('(')
+            .unwrap_or((module_definition, ""));
+        let inside = rest.split_once(')').map_or(rest, |(inside, _)| inside);
+        let deps: Vec<String> = inside
+            .split(',')
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+            .map(String::from)
+            .collect();
+
+        return Ok(Some(ProcessedItem::ModuleDirective(name.into(), deps)));
+    }
+
+    Ok(None)
 }
 
 fn parse_file_declaration(line: &str) -> Result<Option<ProcessedItem>, Error> {

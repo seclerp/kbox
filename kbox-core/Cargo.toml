@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+petgraph.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

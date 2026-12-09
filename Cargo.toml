@@ -45,3 +45,4 @@ async-channel = "2.5.0"
 lsp-types = "0.97.0"
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 cafebabe = "0.9.0"
+petgraph = "0.8.3"

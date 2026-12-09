@@ -77,9 +77,17 @@ impl Command for CompileCommand {
         match self.run_pipeline(&compiler, &file_system, cx).await {
             Ok((pipeline_result, output_dir)) => {
                 logs.update(cx, |logs, cx| {
-                    report_response(logs, pipeline_result.klib, "klib", &output_dir, cx);
+                    for (name, module_result) in &pipeline_result.klib {
+                        report_response(
+                            logs,
+                            module_result,
+                            &format!("{name}:klib"),
+                            &output_dir,
+                            cx,
+                        );
+                    }
                     if let Some(js) = pipeline_result.js {
-                        report_response(logs, js, "js", &output_dir, cx);
+                        report_response(logs, &js, "js", &output_dir, cx);
                     }
                 });
                 Ok(())
@@ -96,7 +104,7 @@ impl Command for CompileCommand {
 
 fn report_response(
     logs: &mut LogModel,
-    response: CompileResponse,
+    response: &CompileResponse,
     prefix: &str,
     output_dir: &Path,
     cx: &mut Context<LogModel>,
