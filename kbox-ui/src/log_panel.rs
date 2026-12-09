@@ -259,8 +259,8 @@ mod tests {
     }
 
     fn open_editor(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<EditorState>) {
-        cx.update(|cx| {
-            let (window, fixture) = gpui_kit::open_window(
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds {
                         origin: Point::default(),
@@ -280,9 +280,10 @@ mod tests {
                     cx.new(move |_| EditorFixture { state })
                 },
             )
-            .expect("open test window");
-            (window, fixture.read(cx).state.clone())
-        })
+        });
+        cx.run_until_parked();
+        let (window, fixture) = crate::test_support::ready(opening).expect("open test window");
+        cx.update(|cx| (window, fixture.read(cx).state.clone()))
     }
 
     /// The panel keeps the end visible: after appends, the caret — the end of
