@@ -1,5 +1,8 @@
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
+
+use anyhow::{Error, anyhow};
 
 #[derive(Debug, PartialEq)]
 pub enum FileSystemNode {
@@ -79,6 +82,40 @@ pub fn scan(dir: &Path) -> Option<FileSystemNode> {
     }
 
     do_scan(dir, 0, 8)
+}
+
+pub fn prepare_dirs(directories: &[&Path]) -> Result<(), Error> {
+    for dir in directories {
+        if dir.exists() {
+            clean_directory(dir).map_err(|e| anyhow!("Can't clean output directory: {e}"))?;
+        } else {
+            create_directory(dir).map_err(|e| anyhow!("Can't create output directory: {e}"))?;
+        }
+    }
+
+    Ok(())
+}
+
+pub fn path_to_str(path: &Path) -> Result<&str, Error> {
+    path.to_str()
+        .ok_or_else(|| anyhow!("Path is not valid UTF-8: {}", path.display()))
+}
+
+pub fn clean_directory(dir: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.is_dir() {
+            fs::remove_dir_all(&path)?;
+        } else {
+            fs::remove_file(&path)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn create_directory(dir: &Path) -> io::Result<()> {
+    fs::create_dir_all(dir)
 }
 
 #[cfg(test)]
@@ -228,5 +265,38 @@ mod tests {
             .to_string_lossy()
             .to_string();
         assert_eq!(tree.name(), expected);
+    }
+
+    #[test]
+    fn clean_and_create_directories() {
+        let dir = tempdir().expect("tempdir");
+        let sources_dir = dir.path().join("sources");
+
+        create_directory(&sources_dir).unwrap();
+        let main_kt = sources_dir.join("main.kt");
+        fs::write(&main_kt, "fun main() {}").unwrap();
+        assert!(main_kt.exists());
+
+        clean_directory(dir.path()).unwrap();
+        assert!(dir.path().exists());
+        assert!(!main_kt.exists());
+    }
+
+    #[test]
+    fn prepare_dirs_creates_the_pipeline_layout() {
+        let dir = tempdir().expect("tempdir");
+        let sources_dir = dir.path().join("sources");
+        let klib_dir = dir.path().join("build/klib");
+        let js_dir = dir.path().join("build/js");
+
+        prepare_dirs(&[dir.path(), &sources_dir, &klib_dir, &js_dir]).unwrap();
+
+        assert!(sources_dir.exists());
+        assert!(klib_dir.exists());
+        assert!(js_dir.exists());
+
+        let main_kt = sources_dir.join("main.kt");
+        fs::write(&main_kt, "fun main() {}").unwrap();
+        assert!(main_kt.exists());
     }
 }

@@ -4,12 +4,12 @@ use crate::AppState;
 use crate::args_editor::ArgsEditor;
 use crate::commands::{CommandDispatcher, CompileCommand};
 use crate::compiler_args::{parse_args, stage_label};
-use crate::compiler_selector::CompilerSelector;
 use crate::log_panel::LogPanel;
 use crate::model::compiler_catalog::CompilerCatalogEvent;
 use crate::outputs_panel::OutputsPanel;
 use crate::source_editor::SourceEditorPanel;
 use crate::status_line::StatusLine;
+use crate::version_selector::CompilerSelector;
 use gpui_kit::base::v_flex;
 use gpui_kit::component::{
     Icon, IconName, TitleBar, WindowExt as _,
@@ -20,7 +20,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 use kbox_core::snippet::{load_last_snippet, save_last_snippet};
-use kbox_core::{Compiler, js_pipeline};
+use kbox_core::{JsCompiler, js_pipeline};
 use std::collections::BTreeMap;
 
 /// Key context of the dock region; dock actions are bound only inside it.
@@ -46,7 +46,7 @@ pub struct Workspace {
     source: Entity<SourceEditorPanel>,
     /// Per-stage compiler args editors, keyed by pipeline stage. The editor
     /// text is the session's args: it survives popup reopen, discarded on exit.
-    args_editors: BTreeMap<Compiler, Entity<ArgsEditor>>,
+    args_editors: BTreeMap<JsCompiler, Entity<ArgsEditor>>,
     compiler_selector: Entity<CompilerSelector>,
     status_line: Entity<StatusLine>,
     /// The dock skin draws tab close buttons only while this handle lives and
@@ -200,6 +200,7 @@ impl Workspace {
         Popover::new("compiler-args")
             .trigger(
                 self.toolbar_button("compiler-args", "Compiler arguments")
+                    .ghost()
                     .icon(Icon::new(IconName::Settings)),
             )
             .track_focus(&focus_handle)
@@ -216,7 +217,7 @@ impl Workspace {
     }
 
     /// One labeled textarea editing a stage's args.
-    fn stage_args_editor(&self, stage: &Compiler) -> impl IntoElement {
+    fn stage_args_editor(&self, stage: &JsCompiler) -> impl IntoElement {
         v_flex()
             .gap_1()
             .child(stage_label(*stage))

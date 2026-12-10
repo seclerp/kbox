@@ -3,8 +3,8 @@
 use cafebabe::attributes::{Annotation, AnnotationElementValue, AttributeData};
 use cafebabe::descriptors::FieldType;
 use cafebabe::{ParseOptions, parse_class_with_options};
-use kbox_core::compiler::CompilerTarget;
-use kbox_core::compiler_args::CompilerArg;
+use kbox_core::CompilerArg;
+use kbox_core::CompilerTarget;
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::Read;
@@ -321,9 +321,8 @@ mod tests {
         let Some(sources) = std::env::var_os("KOTLINC_SOURCES") else {
             return;
         };
-        let env =
-            kbox_core::compiler_env::CompilerEnvironment::from_sources(PathBuf::from(sources))
-                .expect("resolve compiler environment");
+        let env = kbox_core::CompilerEnvironment::from_sources(PathBuf::from(sources))
+            .expect("resolve compiler environment");
         let args =
             read_compiler_args(CompilerTarget::Js, env.jar_files()).expect("read real compiler");
         println!("real compiler flags: {}", args.len());

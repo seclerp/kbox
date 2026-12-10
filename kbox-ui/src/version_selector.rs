@@ -68,7 +68,7 @@ impl CompilerSelector {
 
     /// The borderless toolbar button: the active compiler's name and a chevron.
     fn trigger(&self, cx: &App) -> Button {
-        let label = trigger_label(self.compiler.read(cx).selected());
+        let label = trigger_label(self.compiler.read(cx).selected_version());
         Button::new("compiler-selector-trigger")
             .ghost()
             .rounded(px(6.))
@@ -92,7 +92,7 @@ impl CompilerSelector {
     fn popup(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let query = self.filter.read(cx).value();
         let entries = filter_entries(&self.catalog.read(cx).entries(), &query);
-        let selected = self.compiler.read(cx).selected().cloned();
+        let selected = self.compiler.read(cx).selected_version().cloned();
         let body = if entries.is_empty() {
             self.empty_state(cx).into_any_element()
         } else {
@@ -455,7 +455,11 @@ mod tests {
         assert!(!store.path().join("release-2.2.0").exists());
         cx.update(|cx| {
             assert!(selector.read(cx).open, "deleting does not select and close");
-            let selected = AppState::global(cx).compiler.read(cx).selected().cloned();
+            let selected = AppState::global(cx)
+                .compiler
+                .read(cx)
+                .selected_version()
+                .cloned();
             let fallback = KotlinVersion::parse("2.1.0").expect("valid version");
             assert_eq!(selected, Some(CompilerId::Release(fallback)));
         });

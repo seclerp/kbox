@@ -1,4 +1,4 @@
-use kbox_core::Compiler;
+use kbox_core::JsCompiler;
 
 /// Parses args-editor text into compiler arguments: one argument per
 /// non-empty line, trimmed.
@@ -11,10 +11,10 @@ pub fn parse_args(text: &str) -> Vec<String> {
 }
 
 /// Presentation label of a pipeline stage.
-pub fn stage_label(stage: Compiler) -> &'static str {
+pub fn stage_label(stage: JsCompiler) -> &'static str {
     match stage {
-        Compiler::JsPhase1 => "Kotlin → JS klib",
-        Compiler::JsPhase2 => "Klib → JS",
+        JsCompiler::JsPhase1 => "Kotlin → JS klib",
+        JsCompiler::JsPhase2 => "Klib → JS",
     }
 }
 

@@ -5,7 +5,6 @@ mod args_editor;
 mod assets;
 mod commands;
 mod compiler_args;
-mod compiler_selector;
 mod file_view;
 mod log_panel;
 mod model;
@@ -15,6 +14,7 @@ mod status_line;
 mod str_util;
 #[cfg(test)]
 mod test_support;
+mod version_selector;
 
 mod theme;
 mod workspace;

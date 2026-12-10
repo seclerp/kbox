@@ -3,7 +3,9 @@ use anyhow::{Error, anyhow};
 use petgraph::algo::toposort;
 use petgraph::graph::{DiGraph, NodeIndex};
 use std::collections::{HashMap, HashSet};
+use std::fs;
 use std::io::BufRead;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ModuleId(pub usize);
@@ -291,6 +293,28 @@ fn dependency_graph(program: &KotlinProgram) -> Result<DiGraph<ModuleId, ()>, Er
         }
     }
     Ok(graph)
+}
+
+/// Saves the program into the corresponding files in the filesystem.
+///
+/// Returns a list of absolute paths.
+pub fn save_program_files(
+    sources_dir: &Path,
+    program: &KotlinProgram,
+) -> Result<HashMap<String, Vec<PathBuf>>, Error> {
+    let mut kt_files_by_modules: HashMap<String, Vec<PathBuf>> = HashMap::new();
+    for module in program.modules() {
+        let module_path = sources_dir.join(&module.name);
+        let mut module_files: Vec<PathBuf> = Vec::new();
+        fs::create_dir_all(&module_path)?;
+        for file in module.files() {
+            let file_path = module_path.join(&file.name);
+            fs::write(&file_path, &file.contents)?;
+            module_files.push(file_path);
+        }
+        kt_files_by_modules.insert(module.name.clone(), module_files);
+    }
+    Ok(kt_files_by_modules)
 }
 
 #[cfg(test)]

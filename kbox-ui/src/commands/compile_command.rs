@@ -5,7 +5,7 @@ use crate::model::{CompilerModel, FileSystemModel};
 use anyhow::{Error, anyhow};
 use async_trait::async_trait;
 use gpui_kit::{AppContext, AsyncApp, Context, Entity};
-use kbox_core::{CompileResponse, Compiler, PipelineResponse, compile_js};
+use kbox_core::{CompileResponse, JsCompiler, PipelineResponse, compile_js};
 use kbox_session_runner_client::session::CompilerSession;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ use tempfile::tempdir;
 pub struct CompileCommand {
     pub code: String,
     /// Custom compiler args per pipeline stage.
-    pub args: BTreeMap<Compiler, Vec<String>>,
+    pub args: BTreeMap<JsCompiler, Vec<String>>,
 }
 
 impl CompileCommand {

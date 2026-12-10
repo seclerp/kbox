@@ -9,7 +9,7 @@ use kbox_compilers::{
     CompilerStore, CompilersError, DownloadProgress, InstalledCompiler, ReleaseSource,
     RemoteRelease, install_release,
 };
-use kbox_core::compiler_env::CompilerEnvironment;
+use kbox_core::CompilerEnvironment;
 use kbox_core::{CompilerId, KotlinVersion};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,7 +1,7 @@
 use gpui_kit::base::input::CompletionProvider;
 use gpui_kit::component::{Rope, RopeExt};
 use gpui_kit::{App, Entity, Task, Window};
-use kbox_core::compiler_args::CompilerArg;
+use kbox_core::CompilerArg;
 use lsp_types::{
     CompletionContext, CompletionItem, CompletionItemKind, CompletionResponse, CompletionTextEdit,
     Documentation, InsertReplaceEdit,

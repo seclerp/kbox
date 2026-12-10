@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
+use kbox_core::CompilerEnvironment;
 use kbox_core::KotlinVersion;
-use kbox_core::compiler_env::CompilerEnvironment;
 use sha2::{Digest, Sha256};
 
 use crate::error::CompilersError;

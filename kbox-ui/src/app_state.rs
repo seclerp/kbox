@@ -3,7 +3,7 @@ use kbox_compilers::{
     CompilerStore, GitHubReleases, InstalledCompiler, ReleaseSource, pick_startup_compiler,
 };
 use kbox_core::paths::compilers_dir;
-use kbox_core::{CompilerId, KotlinVersion, load_selected_compiler};
+use kbox_core::{CompilerId, KotlinVersion, load_selected_compiler_version};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -60,7 +60,7 @@ impl AppState {
         let compiler = cx.new(|_| CompilerModel::new(config.persist_selection));
 
         let saved = if config.persist_selection {
-            load_selected_compiler().ok().flatten()
+            load_selected_compiler_version().ok().flatten()
         } else {
             None
         };
@@ -75,12 +75,13 @@ impl AppState {
                 Ok(environment) => {
                     let label = catalog_ref.label_for(&id, &environment);
                     compiler.update(cx, |compiler, cx| {
-                        compiler.activate(id, label, environment, cx)
+                        compiler.activate_version(id, label, environment, cx)
                     })
                 }
                 Err(error) => log::warn!("failed to load startup compiler: {error:#}"),
             }
         }
+
 
         cx.set_global(Self {
             logs,
@@ -99,7 +100,7 @@ impl AppState {
             Ok(environment) => {
                 let label = catalog.read(cx).label_for(&id, &environment);
                 compiler.update(cx, |compiler, cx| {
-                    compiler.select(id, label, environment, cx)
+                    compiler.select_version(id, label, environment, cx)
                 })
             }
             Err(error) => catalog.update(cx, |catalog, cx| {
@@ -114,7 +115,7 @@ impl AppState {
         let compiler = Self::global(cx).compiler.clone();
         catalog.update(cx, |catalog, cx| catalog.delete(&version, cx));
         let id = CompilerId::Release(version);
-        if compiler.read(cx).selected() == Some(&id) {
+        if compiler.read(cx).selected_version() == Some(&id) {
             Self::fall_back_from(&id, cx);
         }
     }
@@ -128,7 +129,7 @@ impl AppState {
         let active = {
             let compiler = compiler.read(cx);
             compiler
-                .selected()
+                .selected_version()
                 .cloned()
                 .zip(compiler.environment().ok().cloned())
         };
@@ -149,7 +150,7 @@ impl AppState {
     fn report_vanished_compiler(id: CompilerId, missing: &Path, cx: &mut App) {
         let catalog = Self::global(cx).catalog.clone();
         let compiler = Self::global(cx).compiler.clone();
-        if compiler.read(cx).selected() != Some(&id) {
+        if compiler.read(cx).selected_version() != Some(&id) {
             return;
         }
         let outcome = match Self::fall_back_from(&id, cx) {
@@ -191,12 +192,12 @@ impl AppState {
         match (pick, resolved) {
             (Some(id), Some(Ok((label, environment)))) => {
                 compiler.update(cx, |compiler, cx| {
-                    compiler.activate(id.clone(), label, environment, cx)
+                    compiler.activate_version(id.clone(), label, environment, cx)
                 });
                 Some(id)
             }
             (Some(id), Some(Err(error))) => {
-                compiler.update(cx, |compiler, cx| compiler.clear(cx));
+                compiler.update(cx, |compiler, cx| compiler.clear_version(cx));
                 catalog.update(cx, |catalog, cx| {
                     catalog.report_error(
                         format!("Failed to switch to {}", display_name(&id)),
@@ -207,7 +208,7 @@ impl AppState {
                 None
             }
             _ => {
-                compiler.update(cx, |compiler, cx| compiler.clear(cx));
+                compiler.update(cx, |compiler, cx| compiler.clear_version(cx));
                 None
             }
         }
@@ -236,7 +237,13 @@ mod tests {
     }
 
     fn selected(cx: &mut TestAppContext) -> Option<CompilerId> {
-        cx.update(|cx| AppState::global(cx).compiler.read(cx).selected().cloned())
+        cx.update(|cx| {
+            AppState::global(cx)
+                .compiler
+                .read(cx)
+                .selected_version()
+                .cloned()
+        })
     }
 
     /// Records the titles of catalog errors through a self-subscription; cross-entity ones never deliver in tests.

@@ -7,8 +7,8 @@
 
 use crate::process::{read_log_tail, resolve_binary};
 use crate::wire::{Compile, CompileParams, ReplyEnvelope, RequestEnvelope, RunnerMethod};
+use kbox_core::CompilerEnvironment;
 use kbox_core::compiler::{CompileRequest, CompileResponse, CompilerExecutor};
-use kbox_core::compiler_env::CompilerEnvironment;
 use kbox_core::paths;
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Write};

@@ -19,5 +19,5 @@ pub const KBOX_SNIPPET_FILE: &str = "KBOX_SNIPPET_FILE";
 /// Directory holding downloaded Kotlin compiler releases.
 pub const KBOX_COMPILERS_DIR: &str = "KBOX_COMPILERS_DIR";
 
-/// Path to the file containing the last selected compiler id.
-pub const KBOX_SELECTED_COMPILER_FILE: &str = "KBOX_SELECTED_COMPILER_FILE";
+/// Path to the file containing the last selected compiler version.
+pub const KBOX_SELECTED_COMPILER_VERSION_FILE: &str = "KBOX_SELECTED_COMPILER_VERSION_FILE";

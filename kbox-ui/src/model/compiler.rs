@@ -1,18 +1,18 @@
 use gpui_kit::{AppContext as _, AsyncApp, Context, Task, WeakEntity};
+use kbox_core::CompilerArg;
+use kbox_core::CompilerEnvironment;
 use kbox_core::CompilerId;
 use kbox_core::CompilerTarget;
-use kbox_core::compiler_args::CompilerArg;
-use kbox_core::compiler_env::CompilerEnvironment;
-use kbox_core::save_selected_compiler;
+use kbox_core::save_selected_compiler_version;
 use kbox_session_runner_client::args_reader::read_compiler_args;
 use std::path::PathBuf;
 
-const NO_COMPILER_MESSAGE: &str = "No Kotlin compiler is selected. Pick or download one from the compiler selector in the toolbar.";
+const NO_COMPILER_VERSION_MESSAGE: &str = "No Kotlin compiler version is selected. Pick or download one from the compiler selector in the toolbar.";
 
 /// The single compiler entity of the UI: the selected compiler, its resolved environment and its CLI flags.
 pub struct CompilerModel {
     persist_selection: bool,
-    selected: Option<CompilerId>,
+    selected_version: Option<CompilerId>,
     label: Option<String>,
     environment: Result<CompilerEnvironment, String>,
     args: Vec<CompilerArg>,
@@ -21,12 +21,12 @@ pub struct CompilerModel {
 
 impl CompilerModel {
     /// `persist_selection` controls whether manual selections are written to the selection file.
-    pub fn new(persist_selection: bool) -> Self {
+    pub fn new(persist_version_selection: bool) -> Self {
         Self {
-            persist_selection,
-            selected: None,
+            persist_selection: persist_version_selection,
+            selected_version: None,
             label: None,
-            environment: Err(NO_COMPILER_MESSAGE.to_string()),
+            environment: Err(NO_COMPILER_VERSION_MESSAGE.to_string()),
             args: Vec::new(),
             _args_task: Task::ready(()),
         }
@@ -59,8 +59,8 @@ impl CompilerModel {
         &self.args
     }
 
-    pub fn selected(&self) -> Option<&CompilerId> {
-        self.selected.as_ref()
+    pub fn selected_version(&self) -> Option<&CompilerId> {
+        self.selected_version.as_ref()
     }
 
     /// Description of the selected compiler for the compile log, e.g. `Kotlin 2.2.0 (release:2.2.0)`.
@@ -68,21 +68,21 @@ impl CompilerModel {
         self.label.clone()
     }
 
-    /// Makes `id` the active compiler without persisting it. Used for the startup pick.
-    pub fn activate(
+    /// Makes `id` the active compiler version without persisting it. Used for the startup pick.
+    pub fn activate_version(
         &mut self,
         id: CompilerId,
         label: String,
         environment: CompilerEnvironment,
         cx: &mut Context<Self>,
     ) {
-        self.selected = Some(id);
+        self.selected_version = Some(id);
         self.label = Some(label);
         self.set_environment(environment, cx);
     }
 
-    /// Makes `id` the active compiler and remembers it for the next start.
-    pub fn select(
+    /// Makes `id` the active compiler version and remembers it for the next start.
+    pub fn select_version(
         &mut self,
         id: CompilerId,
         label: String,
@@ -90,18 +90,18 @@ impl CompilerModel {
         cx: &mut Context<Self>,
     ) {
         if self.persist_selection
-            && let Err(error) = save_selected_compiler(&id)
+            && let Err(error) = save_selected_compiler_version(&id)
         {
-            log::warn!("failed to save selected compiler: {error}");
+            log::warn!("failed to save selected compiler version: {error}");
         }
-        self.activate(id, label, environment, cx);
+        self.activate_version(id, label, environment, cx);
     }
 
     /// Leaves no compiler selected; compiling then asks to pick or download one.
-    pub fn clear(&mut self, cx: &mut Context<Self>) {
-        self.selected = None;
+    pub fn clear_version(&mut self, cx: &mut Context<Self>) {
+        self.selected_version = None;
         self.label = None;
-        self.environment = Err(NO_COMPILER_MESSAGE.to_string());
+        self.environment = Err(NO_COMPILER_VERSION_MESSAGE.to_string());
         self.args.clear();
         self._args_task = Task::ready(());
         cx.notify();
@@ -185,7 +185,7 @@ mod tests {
         let model = cx.update(|cx| cx.new(|_| CompilerModel::new(false)));
 
         model.update(cx, |model, cx| {
-            model.select(
+            model.select_version(
                 CompilerId::Local,
                 "local Kotlin sources".to_string(),
                 environment,
@@ -195,7 +195,7 @@ mod tests {
         cx.run_until_parked();
 
         model.read_with(cx, |model, _| {
-            assert_eq!(model.selected(), Some(&CompilerId::Local));
+            assert_eq!(model.selected_version(), Some(&CompilerId::Local));
             assert!(model.environment().is_ok());
             assert_eq!(model.args().len(), 14);
         });
@@ -210,25 +210,25 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let file = dir.path().join("selected-compiler");
         unsafe {
-            std::env::set_var(kbox_core::env::KBOX_SELECTED_COMPILER_FILE, &file);
+            std::env::set_var(kbox_core::env::KBOX_SELECTED_COMPILER_VERSION_FILE, &file);
         }
         let persisting = cx.update(|cx| cx.new(|_| CompilerModel::new(true)));
         let transient = cx.update(|cx| cx.new(|_| CompilerModel::new(false)));
 
         persisting.update(cx, |model, cx| {
-            model.activate(CompilerId::Local, "local".to_string(), environment(), cx)
+            model.activate_version(CompilerId::Local, "local".to_string(), environment(), cx)
         });
         let saved_after_activate = file.exists();
         transient.update(cx, |model, cx| {
-            model.select(CompilerId::Local, "local".to_string(), environment(), cx)
+            model.select_version(CompilerId::Local, "local".to_string(), environment(), cx)
         });
         let saved_without_persistence = file.exists();
         persisting.update(cx, |model, cx| {
-            model.select(CompilerId::Local, "local".to_string(), environment(), cx)
+            model.select_version(CompilerId::Local, "local".to_string(), environment(), cx)
         });
         let saved = std::fs::read_to_string(&file);
         unsafe {
-            std::env::remove_var(kbox_core::env::KBOX_SELECTED_COMPILER_FILE);
+            std::env::remove_var(kbox_core::env::KBOX_SELECTED_COMPILER_VERSION_FILE);
         }
         cx.run_until_parked();
 
