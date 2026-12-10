@@ -1,5 +1,5 @@
 use gpui_kit::assets::IconName as CatalogIcon;
-use gpui_kit::base::v_flex;
+use gpui_kit::base::{Disableable as _, v_flex};
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -18,6 +18,7 @@ use crate::model::CompilerModel;
 use crate::model::compiler_catalog::{
     CatalogEntry, CompilerCatalogModel, EntryStatus, display_name,
 };
+use crate::model::session::SessionState;
 
 /// Side of the square row buttons (download, cancel, delete); their icons take three quarters of it.
 const ROW_BUTTON_SIZE: Pixels = px(24.);
@@ -38,11 +39,18 @@ impl CompilerSelector {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let catalog = AppState::global(cx).catalog.clone();
         let compiler = AppState::global(cx).compiler.clone();
+        let session = AppState::global(cx).session.clone();
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter versions"));
 
         let subscriptions = vec![
             cx.observe(&catalog, |_, _, cx| cx.notify()),
             cx.observe(&compiler, |_, _, cx| cx.notify()),
+            cx.observe(&session, |this, session, cx| {
+                if session.read(cx).state() != SessionState::Idle {
+                    this.open = false;
+                }
+                cx.notify();
+            }),
             cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
@@ -77,6 +85,7 @@ impl CompilerSelector {
             .child(self.trigger_text(label, cx))
             .dropdown_caret(true)
             .tooltip("Kotlin compiler")
+            .disabled(AppState::global(cx).session.read(cx).state() != SessionState::Idle)
     }
 
     /// The trigger text at the root font size; a button `label` would use the smaller button size.

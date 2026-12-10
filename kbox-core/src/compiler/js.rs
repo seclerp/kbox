@@ -25,6 +25,15 @@ pub fn js_pipeline() -> &'static [JsCompiler] {
     &[JsCompiler::JsPhase1, JsCompiler::JsPhase2]
 }
 
+/// `build/js/main.mjs` if it exists, else `build/js/main.js`.
+pub fn js_entry_file(output_folder: &Path) -> Option<PathBuf> {
+    let js_dir = output_folder.join("build/js");
+    ["main.mjs", "main.js"]
+        .iter()
+        .map(|name| js_dir.join(name))
+        .find(|path| path.is_file())
+}
+
 pub fn compile_js(
     compiler_executor: &mut impl CompilerExecutor,
     compiler_env: &CompilerEnvironment,
@@ -520,6 +529,34 @@ fun main() { println(square(answer)) }
     #[test]
     fn js_pipeline_lists_the_js_stages_in_execution_order() {
         assert_eq!(js_pipeline(), &[JsCompiler::JsPhase1, JsCompiler::JsPhase2]);
+    }
+
+    #[test]
+    fn js_entry_file_prefers_mjs_over_js() {
+        let dir = tempdir().expect("tempdir");
+        let js_dir = dir.path().join("build/js");
+        std::fs::create_dir_all(&js_dir).expect("js dir");
+        std::fs::write(js_dir.join("main.js"), "").expect("js");
+        std::fs::write(js_dir.join("main.mjs"), "").expect("mjs");
+
+        assert_eq!(js_entry_file(dir.path()), Some(js_dir.join("main.mjs")));
+    }
+
+    #[test]
+    fn js_entry_file_falls_back_to_js() {
+        let dir = tempdir().expect("tempdir");
+        let js_dir = dir.path().join("build/js");
+        std::fs::create_dir_all(&js_dir).expect("js dir");
+        std::fs::write(js_dir.join("main.js"), "").expect("js");
+
+        assert_eq!(js_entry_file(dir.path()), Some(js_dir.join("main.js")));
+    }
+
+    #[test]
+    fn js_entry_file_is_none_without_output() {
+        let dir = tempdir().expect("tempdir");
+
+        assert_eq!(js_entry_file(dir.path()), None);
     }
 
     #[test]

@@ -9,7 +9,7 @@ pub mod snippet;
 pub use compiler::{
     CompileRequest, CompileResponse, CompilerArg, CompilerDiagnostic, CompilerEnvironment,
     CompilerExecutor, CompilerId, CompilerTarget, DiagnosticLocation, DiagnosticSeverity,
-    JsCompiler, KotlinVersion, PipelineResponse, compile_js, js_pipeline,
+    JsCompiler, KotlinVersion, PipelineResponse, compile_js, js_entry_file, js_pipeline,
     load_selected_compiler_target, load_selected_compiler_version, save_selected_compiler_target,
     save_selected_compiler_version,
 };

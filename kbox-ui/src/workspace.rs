@@ -2,20 +2,21 @@ use std::rc::Rc;
 
 use crate::AppState;
 use crate::args_editor::ArgsEditor;
-use crate::commands::{CommandDispatcher, CompileCommand};
+use crate::commands::{CommandDispatcher, CompileAndRunCommand, CompileCommand};
 use crate::compiler_args::{parse_args, stage_label};
 use crate::log_panel::LogPanel;
 use crate::model::compiler_catalog::CompilerCatalogEvent;
-use crate::model::session::{SessionEvent, SessionStage, SessionState};
+use crate::model::session::{SessionEvent, SessionKind, SessionStage, SessionState};
 use crate::outputs_panel::OutputsPanel;
 use crate::run_panel::RunPanel;
 use crate::source_editor::SourceEditorPanel;
 use crate::status_line::StatusLine;
 use crate::target_selector::TargetSelector;
 use crate::version_selector::CompilerSelector;
-use gpui_kit::base::v_flex;
+use gpui_kit::assets::IconName as CatalogIcon;
+use gpui_kit::base::{Disableable as _, v_flex};
 use gpui_kit::component::{
-    Icon, IconName, TitleBar, WindowExt as _,
+    Icon, IconName, Sizable as _, TitleBar, WindowExt as _,
     button::{Button, ButtonVariants},
     dock::{
         ClosePanel, DockArea, DockLayout, DockPlacement, DockSkin, PanelId, ToggleZoom,
@@ -83,6 +84,7 @@ pub struct Workspace {
     _skin: Rc<DockSkin>,
     _catalog_errors: Subscription,
     _session_events: Subscription,
+    _session_state: Subscription,
 }
 
 impl Workspace {
@@ -138,6 +140,7 @@ impl Workspace {
         });
 
         let session = AppState::global(cx).session.clone();
+        let session_state = cx.observe(&session, |_, _, cx| cx.notify());
         let session_events =
             cx.subscribe_in(&session, window, |this, _, event, window, cx| match event {
                 SessionEvent::StateChanged(state) => {
@@ -193,6 +196,7 @@ impl Workspace {
             _skin: skin,
             _catalog_errors: catalog_errors,
             _session_events: session_events,
+            _session_state: session_state,
         }
     }
 
@@ -219,6 +223,7 @@ impl Workspace {
     }
 
     fn title_bar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let state = AppState::global(cx).session.read(cx).state();
         TitleBar::new()
             .child(div().flex_1().flex().justify_start().child("kbox"))
             .child(
@@ -228,8 +233,9 @@ impl Workspace {
                     .gap_3()
                     .child(self.compiler_selector.clone())
                     .child(self.target_selector.clone())
-                    .child(self.compile_button())
-                    .child(self.compiler_args_button(cx)),
+                    .child(self.compile_button(state, cx))
+                    .child(self.compile_and_run_button(state, cx))
+                    .child(self.compiler_args_button(state != SessionState::Idle, cx)),
             )
             .child(div().flex_1())
     }
@@ -242,40 +248,102 @@ impl Workspace {
             .child(self.dock_area.clone())
     }
 
-    fn compile_button(&mut self) -> impl IntoElement {
-        let source = self.source.clone();
-        let args_editors = self.args_editors.clone();
-        self.toolbar_button("compile", "Compile")
-            .on_click(move |_, _, cx| {
-                let code = source.read(cx).code(cx);
-                let args = args_editors
-                    .iter()
-                    .map(|(stage, editor)| {
-                        let text = editor.read(cx).text(cx).to_string();
-                        (*stage, parse_args(&text))
-                    })
-                    .collect();
-                CommandDispatcher::dispatch(CompileCommand { code, args }, cx);
-            })
+    fn compile_button(&self, state: SessionState, cx: &Context<Self>) -> Button {
+        self.session_button(
+            "compile",
+            "Compile",
+            CatalogIcon::Hammer,
+            SessionKind::Compile,
+            state,
+            cx,
+        )
+    }
+
+    fn compile_and_run_button(&self, state: SessionState, cx: &Context<Self>) -> Button {
+        self.session_button(
+            "compile-and-run",
+            "Compile & Run",
+            CatalogIcon::Play,
+            SessionKind::CompileAndRun,
+            state,
+            cx,
+        )
+    }
+
+    fn session_button(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        icon: CatalogIcon,
+        kind: SessionKind,
+        state: SessionState,
+        cx: &Context<Self>,
+    ) -> Button {
+        if matches!(state, SessionState::Active { kind: active, .. } if active == kind) {
+            return self.stop_button(id);
+        }
+        self.session_toolbar_button(id, label)
+            .accessibility_label(label)
             .success()
-            .icon(Icon::new(IconName::Play).text_color(white()))
+            .icon(Icon::new(icon))
+            .disabled(state != SessionState::Idle)
+            .on_click(cx.listener(move |this, _, _, cx| this.dispatch_compile(kind, cx)))
+    }
+
+    fn stop_button(&self, id: &'static str) -> Button {
+        self.session_toolbar_button(id, "Stop")
+            .accessibility_label("Stop")
+            .danger()
+            .icon(Icon::new(CatalogIcon::Square))
+            .on_click(|_, _, cx| {
+                AppState::global(cx)
+                    .session
+                    .clone()
+                    .update(cx, |session, cx| session.stop(cx));
+            })
+    }
+
+    fn dispatch_compile(&self, kind: SessionKind, cx: &App) {
+        if AppState::global(cx).session.read(cx).state() != SessionState::Idle {
+            return;
+        }
+        let code = self.source.read(cx).code(cx);
+        let args = self
+            .args_editors
+            .iter()
+            .map(|(stage, editor)| {
+                let text = editor.read(cx).text(cx).to_string();
+                (*stage, parse_args(&text))
+            })
+            .collect();
+        match kind {
+            SessionKind::Compile => CommandDispatcher::dispatch(CompileCommand { code, args }, cx),
+            SessionKind::CompileAndRun => {
+                CommandDispatcher::dispatch(CompileAndRunCommand { code, args }, cx)
+            }
+        }
     }
 
     /// Gear toggle next to compile: opens the per-stage args editors.
-    fn compiler_args_button(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn compiler_args_button(&self, busy: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let trigger = self
+            .toolbar_button("compiler-args", "Compiler arguments")
+            .ghost()
+            .icon(Icon::new(IconName::Settings))
+            .disabled(busy);
+        if busy {
+            return trigger.into_any_element();
+        }
         let first_stage = js_pipeline().first().expect("pipeline has stages");
         let focus_handle = self.args_editors[first_stage]
             .read(cx)
             .focus_handle(cx)
             .clone();
         Popover::new("compiler-args")
-            .trigger(
-                self.toolbar_button("compiler-args", "Compiler arguments")
-                    .ghost()
-                    .icon(Icon::new(IconName::Settings)),
-            )
+            .trigger(trigger)
             .track_focus(&focus_handle)
             .child(self.compiler_args_popup())
+            .into_any_element()
     }
 
     /// The popover content: one args editor section per pipeline stage.
@@ -295,15 +363,20 @@ impl Workspace {
             .child(self.args_editors[stage].clone())
     }
 
-    fn toolbar_button(
-        &mut self,
-        id: impl Into<ElementId>,
-        tooltip: impl Into<SharedString>,
-    ) -> Button {
+    fn toolbar_button(&self, id: impl Into<ElementId>, tooltip: impl Into<SharedString>) -> Button {
         Button::new(id)
             .rounded(px(6.))
             .size(px(28.))
+            .h(px(28.))
             .tooltip(tooltip)
+    }
+
+    fn session_toolbar_button(
+        &self,
+        id: impl Into<ElementId>,
+        tooltip: impl Into<SharedString>,
+    ) -> Button {
+        self.toolbar_button(id, tooltip).large()
     }
 }
 
@@ -316,9 +389,11 @@ impl Render for Workspace {
 #[cfg(test)]
 mod tests {
     use gpui_kit::component::dock::{DockPlacement, PaneRef};
+    use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{AppContext as _, TestAppContext, WindowOptions};
 
     use super::{BottomPanel, SNIPPET_FILE_LOCK, Workspace, panel_for_state};
+    use crate::AppState;
     use crate::model::session::{SessionKind, SessionStage, SessionState};
 
     #[test]
@@ -379,6 +454,67 @@ mod tests {
             });
         })
         .expect("window is still open");
+    }
+
+    #[gpui_kit::test]
+    fn session_owner_is_the_only_enabled_toolbar_control(cx: &mut TestAppContext) {
+        let _guard = SNIPPET_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        cx.update(|cx| {
+            crate::init(cx);
+            crate::test_support::init_app_state(None, cx);
+        });
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| Workspace::new(window, cx))
+            })
+        });
+        cx.run_until_parked();
+        let (window, _workspace) = crate::test_support::ready(opening).expect("open test window");
+        let session = cx.read(|cx| AppState::global(cx).session.clone());
+        let controls = [
+            "compile",
+            "compile-and-run",
+            "compiler-selector-trigger",
+            "target-selector-trigger",
+            "compiler-args",
+        ];
+
+        for (kind, owner) in [
+            (SessionKind::Compile, "compile"),
+            (SessionKind::CompileAndRun, "compile-and-run"),
+        ] {
+            let cancel = cx
+                .update(|cx| session.update(cx, |session, cx| session.begin(kind, cx)))
+                .expect("begin session");
+            cx.update_window(window, |_, window, cx| {
+                window.render_frame(cx);
+                for id in controls {
+                    assert_eq!(
+                        window.find(id).disabled() == Some(true),
+                        id != owner,
+                        "{id}"
+                    );
+                }
+                assert_eq!(window.find(owner).label(), Some("Stop"));
+                window.click(owner, cx);
+            })
+            .expect("window is still open");
+            assert!(cancel.is_cancelled(), "Stop cancels compilation");
+            cx.update(|cx| session.update(cx, |session, cx| session.finish(cx)));
+
+            cx.update_window(window, |_, window, cx| {
+                window.render_frame(cx);
+                for id in controls {
+                    assert_ne!(window.find(id).disabled(), Some(true), "{id}");
+                }
+                assert_eq!(window.find("compile").label(), Some("Compile"));
+                assert_eq!(
+                    window.find("compile-and-run").label(),
+                    Some("Compile & Run")
+                );
+            })
+            .expect("window is still open");
+        }
     }
 
     #[gpui_kit::test]

@@ -14,7 +14,7 @@ pub use args::CompilerArg;
 pub use compiler::{CompileRequest, CompileResponse, CompilerExecutor, PipelineResponse};
 pub use diagnostics::{CompilerDiagnostic, DiagnosticLocation, DiagnosticSeverity};
 pub use env::CompilerEnvironment;
-pub use js::{JsCompiler, compile_js, js_pipeline};
+pub use js::{JsCompiler, compile_js, js_entry_file, js_pipeline};
 pub use persistence::{
     load_selected_compiler_target, load_selected_compiler_version, save_selected_compiler_target,
     save_selected_compiler_version,

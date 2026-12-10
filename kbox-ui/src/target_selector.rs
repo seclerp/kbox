@@ -1,4 +1,4 @@
-use gpui_kit::base::{TestSupportExt as _, v_flex};
+use gpui_kit::base::{Disableable as _, TestSupportExt as _, v_flex};
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -11,6 +11,7 @@ use kbox_core::CompilerTarget;
 
 use crate::AppState;
 use crate::model::CompilerModel;
+use crate::model::session::SessionState;
 
 /// The targets the selector offers, in menu order. Grows as kbox learns more targets.
 const TARGETS: &[CompilerTarget] = &[CompilerTarget::Js];
@@ -25,8 +26,17 @@ pub struct TargetSelector {
 impl TargetSelector {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let compiler = AppState::global(cx).compiler.clone();
+        let session = AppState::global(cx).session.clone();
 
-        let subscriptions = vec![cx.observe(&compiler, |_, _, cx| cx.notify())];
+        let subscriptions = vec![
+            cx.observe(&compiler, |_, _, cx| cx.notify()),
+            cx.observe(&session, |this, session, cx| {
+                if session.read(cx).state() != SessionState::Idle {
+                    this.open = false;
+                }
+                cx.notify();
+            }),
+        ];
 
         Self {
             compiler,
@@ -53,6 +63,7 @@ impl TargetSelector {
             .child(self.trigger_text(label, cx))
             .dropdown_caret(true)
             .tooltip("Compile target")
+            .disabled(AppState::global(cx).session.read(cx).state() != SessionState::Idle)
     }
 
     /// The trigger text at the root font size; a button `label` would use the smaller button size.

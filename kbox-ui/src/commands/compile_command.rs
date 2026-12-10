@@ -1,14 +1,15 @@
 use super::Command;
 use crate::AppState;
 use crate::model::log::LogModel;
-use crate::model::{CompilerModel, FileSystemModel};
+use crate::model::session::{CompileCancel, SessionKind};
 use anyhow::{Error, anyhow};
 use async_trait::async_trait;
 use gpui_kit::{AppContext, AsyncApp, Context, Entity};
 use kbox_core::{CompileResponse, CompilerTarget, JsCompiler, PipelineResponse, compile_js};
-use kbox_session_runner_client::session::CompilerSession;
+use kbox_session_runner_client::session::{CompilerSession, RunnerError};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tempfile::tempdir;
 
 /// Compiles a snippet through a per-run compiler session.
@@ -18,104 +19,138 @@ pub struct CompileCommand {
     pub args: BTreeMap<JsCompiler, Vec<String>>,
 }
 
-impl CompileCommand {
-    async fn run_pipeline(
-        &self,
-        compiler: &Entity<CompilerModel>,
-        file_system: &Entity<FileSystemModel>,
-        logs: &Entity<LogModel>,
-        cx: &mut AsyncApp,
-    ) -> Result<(PipelineResponse, PathBuf), Error> {
-        let (environment, label, target) = compiler.read_with(cx, |compiler, _| {
-            (
-                compiler.environment().cloned().map_err(str::to_owned),
-                compiler.active_label(),
-                compiler.selected_target().cloned(),
-            )
-        });
-        let environment = environment.map_err(|message| anyhow!(message))?;
-        if let Some(label) = label {
-            logs.update(cx, |logs, cx| {
-                logs.info(format!("Compiling with {label}"), cx);
-            });
-        }
-        let output_dir = allocate_dir()?;
-
-        // Point the OUTPUTS tree at the new dir before compiling, so
-        // artifacts appear in it as they are written.
-        file_system.update(cx, |file_system, cx| {
-            file_system.set_root(output_dir.clone(), cx);
-        });
-
-        let code = self.code.clone();
-        let args = self.args.clone();
-        let task_output_dir = output_dir.clone();
-        let pipeline_result = cx
-            .background_spawn(async move {
-                let mut session = CompilerSession::start(&environment)?;
-                let result = match target {
-                    Some(CompilerTarget::Js) => {
-                        compile_js(&mut session, &environment, code, &task_output_dir, &args)
-                    }
-                    None => return Err(anyhow!("Please select the compiler target.")),
-                };
-                let closed = session.close();
-                let pipeline_result = result?;
-                if let Err(error) = closed {
-                    log::warn!("failed to close the compiler session: {error}");
-                }
-                Ok::<_, Error>(pipeline_result)
-            })
-            .await?;
-
-        Ok((pipeline_result, output_dir))
-    }
-}
-
 #[async_trait(?Send)]
 impl Command for CompileCommand {
     async fn execute(&self, cx: &mut AsyncApp) -> Result<(), Error> {
-        let (logs, file_system, compiler) = cx.read_global(|state: &AppState, _| {
-            (
-                state.logs.clone(),
-                state.file_system.clone(),
-                state.compiler.clone(),
-            )
-        });
+        let session = cx.read_global(|state: &AppState, _| state.session.clone());
+        let Some(cancel) =
+            session.update(cx, |session, cx| session.begin(SessionKind::Compile, cx))
+        else {
+            return Ok(());
+        };
+        let result = compile_snippet(self.code.clone(), self.args.clone(), cancel, cx).await;
+        session.update(cx, |session, cx| session.finish(cx));
+        result.map(|_| ())
+    }
+}
 
-        logs.update(cx, |logs, cx| {
-            logs.clear(cx);
-            logs.info("Starting Kotlin/JS compilation…", cx);
-        });
-        // Switches away from a compiler whose files were removed since it was selected.
-        cx.update(AppState::refresh_compilers).await;
+pub(super) enum CompileOutcome {
+    Succeeded(PathBuf),
+    Failed,
+    Stopped,
+}
 
-        match self.run_pipeline(&compiler, &file_system, &logs, cx).await {
-            Ok((pipeline_result, output_dir)) => {
-                logs.update(cx, |logs, cx| {
-                    for (name, module_result) in &pipeline_result.klib {
-                        report_response(
-                            logs,
-                            module_result,
-                            &format!("{name}:klib"),
-                            &output_dir,
-                            cx,
-                        );
-                    }
-                    if let Some(js) = pipeline_result.js {
-                        report_response(logs, &js, "js", &output_dir, cx);
-                    }
-                });
-                Ok(())
-            }
-            Err(error) => {
-                logs.update(cx, |logs, cx| {
-                    logs.error(format!("{error:#}"), cx);
-                });
-                Err(error)
+pub(super) async fn compile_snippet(
+    code: String,
+    args: BTreeMap<JsCompiler, Vec<String>>,
+    cancel: Arc<CompileCancel>,
+    cx: &mut AsyncApp,
+) -> Result<CompileOutcome, Error> {
+    let logs = cx.read_global(|state: &AppState, _| state.logs.clone());
+    logs.update(cx, |logs, cx| {
+        logs.clear(cx);
+        logs.info("Starting Kotlin/JS compilation…", cx);
+    });
+    // Switches away from a compiler whose files were removed since it was selected.
+    cx.update(AppState::refresh_compilers).await;
+
+    match run_pipeline(code, args, cancel.clone(), &logs, cx).await {
+        Ok(Some((pipeline, output_dir))) if !cancel.is_cancelled() => {
+            logs.update(cx, |logs, cx| {
+                for (name, module_result) in &pipeline.klib {
+                    report_response(
+                        logs,
+                        module_result,
+                        &format!("{name}:klib"),
+                        &output_dir,
+                        cx,
+                    );
+                }
+                if let Some(js) = &pipeline.js {
+                    report_response(logs, js, "js", &output_dir, cx);
+                }
+            });
+            if pipeline.js.is_some_and(|js| js.exit_code == 0) {
+                Ok(CompileOutcome::Succeeded(output_dir))
+            } else {
+                Ok(CompileOutcome::Failed)
             }
         }
+        Ok(_) => Ok(report_stopped(&logs, cx)),
+        Err(error)
+            if cancel.is_cancelled()
+                && matches!(
+                    error.downcast_ref::<RunnerError>(),
+                    Some(RunnerError::Exited { .. })
+                ) =>
+        {
+            Ok(report_stopped(&logs, cx))
+        }
+        Err(error) => {
+            logs.update(cx, |logs, cx| logs.error(format!("{error:#}"), cx));
+            Err(error)
+        }
     }
+}
+
+async fn run_pipeline(
+    code: String,
+    args: BTreeMap<JsCompiler, Vec<String>>,
+    cancel: Arc<CompileCancel>,
+    logs: &Entity<LogModel>,
+    cx: &mut AsyncApp,
+) -> Result<Option<(PipelineResponse, PathBuf)>, Error> {
+    if cancel.is_cancelled() {
+        return Ok(None);
+    }
+    let (compiler, file_system) =
+        cx.read_global(|state: &AppState, _| (state.compiler.clone(), state.file_system.clone()));
+    let (environment, label, target) = compiler.read_with(cx, |compiler, _| {
+        (
+            compiler.environment().cloned().map_err(str::to_owned),
+            compiler.active_label(),
+            compiler.selected_target().cloned(),
+        )
+    });
+    let environment = environment.map_err(|message| anyhow!(message))?;
+    if let Some(label) = label {
+        logs.update(cx, |logs, cx| {
+            logs.info(format!("Compiling with {label}"), cx);
+        });
+    }
+    let output_dir = allocate_dir()?;
+
+    // Point the OUTPUTS tree at the new dir before compiling, so
+    // artifacts appear in it as they are written.
+    file_system.update(cx, |file_system, cx| {
+        file_system.set_root(output_dir.clone(), cx);
+    });
+
+    cx.background_spawn(async move {
+        if cancel.is_cancelled() {
+            return Ok(None);
+        }
+        let mut session = CompilerSession::start(&environment)?;
+        cancel.attach(session.kill_handle());
+        let result = match target {
+            Some(CompilerTarget::Js) => {
+                compile_js(&mut session, &environment, code, &output_dir, &args)
+            }
+            None => return Err(anyhow!("Please select the compiler target.")),
+        };
+        let closed = session.close();
+        let pipeline = result?;
+        if let Err(error) = closed {
+            log::warn!("failed to close the compiler session: {error}");
+        }
+        Ok(Some((pipeline, output_dir)))
+    })
+    .await
+}
+
+fn report_stopped(logs: &Entity<LogModel>, cx: &mut AsyncApp) -> CompileOutcome {
+    logs.update(cx, |logs, cx| logs.info("Compilation stopped", cx));
+    CompileOutcome::Stopped
 }
 
 fn report_response(
@@ -148,11 +183,12 @@ fn allocate_dir() -> Result<PathBuf, Error> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::CompileCommand;
     use crate::AppState;
     use crate::commands::Command;
     use crate::model::log::{LogEntry, LogEvent, LogLevel};
+    use crate::model::session::{SessionEvent, SessionStage, SessionState};
     use crate::test_support::{init_app_state, init_app_state_in, install_fake_release};
     use gpui_kit::TestAppContext;
     use std::cell::RefCell;
@@ -172,6 +208,19 @@ mod tests {
 
     /// Runs a compile against the already initialized [`AppState`].
     fn execute_compile(cx: &mut TestAppContext) -> (Result<(), anyhow::Error>, Vec<LogEntry>) {
+        execute_with_logs(
+            CompileCommand {
+                code: "fun main() {}".to_string(),
+                args: BTreeMap::new(),
+            },
+            cx,
+        )
+    }
+
+    pub(in crate::commands) fn execute_with_logs(
+        command: impl Command + 'static,
+        cx: &mut TestAppContext,
+    ) -> (Result<(), anyhow::Error>, Vec<LogEntry>) {
         let logs = cx.read(|cx| AppState::global(cx).logs.clone());
         let recorded = Rc::new(RefCell::new(Vec::<LogEntry>::new()));
         let _subscription = cx.update(|cx| {
@@ -187,10 +236,6 @@ mod tests {
 
         let outcome: Rc<RefCell<Option<Result<(), anyhow::Error>>>> = Rc::new(RefCell::new(None));
         let outcome_slot = outcome.clone();
-        let command = CompileCommand {
-            code: "fun main() {}".to_string(),
-            args: BTreeMap::new(),
-        };
 
         cx.update(|cx| {
             cx.spawn(async move |cx| {
@@ -199,16 +244,7 @@ mod tests {
             })
             .detach();
         });
-        // The pipeline blocks a background task; poll until the outcome lands.
-        cx.executor().allow_parking();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
-        loop {
-            cx.run_until_parked();
-            if outcome.borrow().is_some() || std::time::Instant::now() > deadline {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
+        poll_until(cx, || outcome.borrow().is_some());
 
         let result = outcome
             .borrow_mut()
@@ -216,6 +252,23 @@ mod tests {
             .expect("compile command should complete");
         let entries = recorded.borrow().clone();
         (result, entries)
+    }
+
+    /// Polls the GPUI executor for work driven by a background process.
+    pub(in crate::commands) fn poll_until(cx: &mut TestAppContext, mut done: impl FnMut() -> bool) {
+        cx.executor().allow_parking();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        loop {
+            cx.run_until_parked();
+            if done() {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "background work timed out"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
     }
 
     #[gpui_kit::test]
@@ -245,6 +298,36 @@ mod tests {
             ),
             "expected an Error log entry matching '{error:#}', got: {entries:?}"
         );
+    }
+
+    #[gpui_kit::test]
+    fn stop_at_compile_start_logs_stopped_and_releases_session(cx: &mut TestAppContext) {
+        cx.update(|cx| init_app_state(None, cx));
+        let session = cx.read(|cx| AppState::global(cx).session.clone());
+        let _subscription = cx.update(|cx| {
+            session.update(cx, |_, cx| {
+                cx.subscribe(&session, |session, _, event: &SessionEvent, cx| {
+                    if matches!(
+                        event,
+                        SessionEvent::StateChanged(SessionState::Active {
+                            stage: SessionStage::Compiling,
+                            ..
+                        })
+                    ) {
+                        session.stop(cx);
+                    }
+                })
+            })
+        });
+
+        let (result, entries) = execute_compile(cx);
+        result.expect("stopping is not a compiler failure");
+        assert!(
+            entries
+                .iter()
+                .any(|entry| entry.message == "Compilation stopped")
+        );
+        assert_eq!(cx.read(|cx| session.read(cx).state()), SessionState::Idle);
     }
 
     #[gpui_kit::test]

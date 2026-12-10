@@ -1,14 +1,14 @@
 //! The asset source kbox's views need: GPUI Kit's default icons plus the
-//! catalog icons kbox draws on top of them.
+//! additional icons used by kbox.
 
 use std::borrow::Cow;
 
 use gpui_kit::assets::{Assets as DefaultAssets, icon_assets};
 use gpui_kit::{AssetSource, Result, SharedString};
 
-// Catalog icons outside GPUI Kit's default bundle. An icon missing here
+// Icons outside GPUI Kit's default bundle. An icon missing here
 // renders blank, so add every non-default `gpui_kit::assets::IconName` used.
-icon_assets!(ExtraIcons, [Download, RotateCcw, Trash]);
+icon_assets!(ExtraIcons, [Download, Hammer, RotateCcw, Square, Trash]);
 
 /// Pass to `application().with_assets` so every icon kbox draws loads.
 #[derive(Clone, Copy, Debug, Default)]
@@ -40,7 +40,9 @@ mod tests {
     fn loads_extra_and_default_icons() {
         for icon in [
             IconName::Download,
+            IconName::Hammer,
             IconName::RotateCcw,
+            IconName::Square,
             IconName::Trash,
             IconName::Play,
         ] {
