@@ -135,7 +135,10 @@ fn append_line(
     let line_start = state.text().len();
     state.set_selected_range(line_start..line_start, cx);
     state.insert(line, window, cx);
+    scroll_to_end(state, cx);
+}
 
+pub(crate) fn scroll_to_end(state: &mut EditorState, cx: &mut Context<EditorState>) {
     let rows = state.display_map().wrap_row_count();
     let end_scroll = state
         .line_height()

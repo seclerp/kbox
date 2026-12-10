@@ -6,7 +6,9 @@ use crate::commands::{CommandDispatcher, CompileCommand};
 use crate::compiler_args::{parse_args, stage_label};
 use crate::log_panel::LogPanel;
 use crate::model::compiler_catalog::CompilerCatalogEvent;
+use crate::model::session::{SessionEvent, SessionStage, SessionState};
 use crate::outputs_panel::OutputsPanel;
+use crate::run_panel::RunPanel;
 use crate::source_editor::SourceEditorPanel;
 use crate::status_line::StatusLine;
 use crate::target_selector::TargetSelector;
@@ -15,7 +17,10 @@ use gpui_kit::base::v_flex;
 use gpui_kit::component::{
     Icon, IconName, TitleBar, WindowExt as _,
     button::{Button, ButtonVariants},
-    dock::{ClosePanel, DockArea, DockLayout, DockPlacement, DockSkin, ToggleZoom, panel_handle},
+    dock::{
+        ClosePanel, DockArea, DockLayout, DockPlacement, DockSkin, PanelId, ToggleZoom,
+        panel_handle,
+    },
     notification::Notification,
     popover::Popover,
 };
@@ -40,10 +45,32 @@ pub(crate) fn bind_keys(cx: &mut App) {
     ]);
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BottomPanel {
+    Log,
+    Run,
+}
+
+fn panel_for_state(state: SessionState) -> Option<BottomPanel> {
+    match state {
+        SessionState::Active {
+            stage: SessionStage::Compiling,
+            ..
+        } => Some(BottomPanel::Log),
+        SessionState::Active {
+            stage: SessionStage::Running,
+            ..
+        } => Some(BottomPanel::Run),
+        SessionState::Idle => None,
+    }
+}
+
 /// The main window content: title bar above the dock with the OUTPUTS,
-/// SOURCE and log panels.
+/// SOURCE, Log and Run panels.
 pub struct Workspace {
     dock_area: Entity<DockArea>,
+    log_panel: PanelId,
+    run_panel: PanelId,
     source: Entity<SourceEditorPanel>,
     /// Per-stage compiler args editors, keyed by pipeline stage. The editor
     /// text is the session's args: it survives popup reopen, discarded on exit.
@@ -55,6 +82,7 @@ pub struct Workspace {
     /// [`DockSkin::set_close_button_visible`] was called on it.
     _skin: Rc<DockSkin>,
     _catalog_errors: Subscription,
+    _session_events: Subscription,
 }
 
 impl Workspace {
@@ -94,6 +122,9 @@ impl Workspace {
         );
 
         let log = panel_handle(cx.new(|cx| LogPanel::new(window, cx)));
+        let run = panel_handle(cx.new(|cx| RunPanel::new(window, cx)));
+        let log_panel = log.panel_id(cx);
+        let run_panel = run.panel_id(cx);
         let center_layout =
             DockLayout::h_split().child(DockLayout::tabs().panel_view(source_panel, cx), None);
         let outputs = panel_handle(cx.new(|cx| OutputsPanel::new(window, cx)));
@@ -102,7 +133,26 @@ impl Workspace {
             area.set_center(center_layout, window, cx);
             area.add_panel_view(outputs, DockPlacement::Left, Some(px(256.)), window, cx);
             area.add_panel_view(log, DockPlacement::Bottom, Some(px(256.)), window, cx);
+            area.add_panel_view(run, DockPlacement::Bottom, None, window, cx);
+            area.select_panel(log_panel, window, cx);
         });
+
+        let session = AppState::global(cx).session.clone();
+        let session_events =
+            cx.subscribe_in(&session, window, |this, _, event, window, cx| match event {
+                SessionEvent::StateChanged(state) => {
+                    if let Some(panel) = panel_for_state(*state) {
+                        this.reveal_bottom_panel(panel, window, cx);
+                    }
+                }
+                SessionEvent::RunFailed { title, message } => {
+                    window.push_notification(
+                        Notification::error(message.clone()).title(title.clone()),
+                        cx,
+                    );
+                }
+                _ => {}
+            });
 
         cx.on_release(|this, cx| {
             let current_snippet = this.source.read(cx).code(cx);
@@ -133,6 +183,8 @@ impl Workspace {
 
         Self {
             dock_area,
+            log_panel,
+            run_panel,
             source,
             args_editors,
             compiler_selector,
@@ -140,7 +192,21 @@ impl Workspace {
             status_line,
             _skin: skin,
             _catalog_errors: catalog_errors,
+            _session_events: session_events,
         }
+    }
+
+    fn reveal_bottom_panel(&self, panel: BottomPanel, window: &mut Window, cx: &mut Context<Self>) {
+        let panel = match panel {
+            BottomPanel::Log => self.log_panel,
+            BottomPanel::Run => self.run_panel,
+        };
+        self.dock_area.update(cx, |area, cx| {
+            if !area.is_dock_open(DockPlacement::Bottom) {
+                area.toggle_dock(DockPlacement::Bottom, window, cx);
+            }
+            area.select_panel(panel, window, cx);
+        });
     }
 
     fn workspace(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -249,12 +315,35 @@ impl Render for Workspace {
 
 #[cfg(test)]
 mod tests {
+    use gpui_kit::component::dock::{DockPlacement, PaneRef};
     use gpui_kit::{AppContext as _, TestAppContext, WindowOptions};
 
-    use super::{SNIPPET_FILE_LOCK, Workspace};
+    use super::{BottomPanel, SNIPPET_FILE_LOCK, Workspace, panel_for_state};
+    use crate::model::session::{SessionKind, SessionStage, SessionState};
+
+    #[test]
+    fn bottom_panel_follows_session_stage() {
+        for kind in [SessionKind::Compile, SessionKind::CompileAndRun] {
+            assert_eq!(
+                panel_for_state(SessionState::Active {
+                    kind,
+                    stage: SessionStage::Compiling
+                }),
+                Some(BottomPanel::Log)
+            );
+        }
+        assert_eq!(
+            panel_for_state(SessionState::Active {
+                kind: SessionKind::CompileAndRun,
+                stage: SessionStage::Running
+            }),
+            Some(BottomPanel::Run)
+        );
+        assert_eq!(panel_for_state(SessionState::Idle), None);
+    }
 
     #[gpui_kit::test]
-    fn workspace_window_opens(cx: &mut TestAppContext) {
+    fn workspace_window_opens_with_log_and_run_in_one_group(cx: &mut TestAppContext) {
         let _guard = SNIPPET_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         cx.update(|cx| {
             crate::init(cx);
@@ -266,9 +355,30 @@ mod tests {
             })
         });
         cx.run_until_parked();
-        let (window, _) = crate::test_support::ready(opening).expect("open test window");
-        cx.update_window(window, |_, window, _| window.refresh())
-            .expect("window is still open");
+        let (window, workspace) = crate::test_support::ready(opening).expect("open test window");
+        cx.update_window(window, |_, window, cx| {
+            workspace.update(cx, |workspace, cx| {
+                let panel_state = |cx: &gpui_kit::App| {
+                    let dock = workspace.dock_area.read(cx);
+                    let bottom = dock.layout(DockPlacement::Bottom).expect("bottom dock");
+                    let PaneRef::Tabs { panels, active_ix } = bottom.root().kind() else {
+                        panic!("Log and Run must share a tab group");
+                    };
+                    assert_eq!(panels, [workspace.log_panel, workspace.run_panel]);
+                    (dock.is_dock_open(DockPlacement::Bottom), panels[active_ix])
+                };
+                assert_eq!(panel_state(cx), (true, workspace.log_panel));
+                workspace.reveal_bottom_panel(BottomPanel::Run, window, cx);
+                assert_eq!(panel_state(cx), (true, workspace.run_panel));
+                workspace.dock_area.update(cx, |area, cx| {
+                    area.toggle_dock(DockPlacement::Bottom, window, cx)
+                });
+                assert_eq!(panel_state(cx), (false, workspace.run_panel));
+                workspace.reveal_bottom_panel(BottomPanel::Log, window, cx);
+                assert_eq!(panel_state(cx), (true, workspace.log_panel));
+            });
+        })
+        .expect("window is still open");
     }
 
     #[gpui_kit::test]
