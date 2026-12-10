@@ -1,0 +1,107 @@
+[
+  {
+    "tag_name": "v2.2.20",
+    "draft": false,
+    "prerelease": false,
+    "assets": [
+      {
+        "name": "kotlin-compiler-2.2.20.zip",
+        "browser_download_url": "https://example.test/2.2.20/kotlin-compiler-2.2.20.zip",
+        "size": 90000000
+      },
+      {
+        "name": "kotlin-compiler-2.2.20.zip.sha256",
+        "browser_download_url": "https://example.test/2.2.20/kotlin-compiler-2.2.20.zip.sha256",
+        "size": 64
+      }
+    ]
+  },
+  {
+    "tag_name": "v2.2.5",
+    "draft": true,
+    "prerelease": false,
+    "assets": [
+      {
+        "name": "kotlin-compiler-2.2.5.zip",
+        "browser_download_url": "https://example.test/2.2.5/kotlin-compiler-2.2.5.zip",
+        "size": 80000000
+      }
+    ]
+  },
+  {
+    "tag_name": "v2.2.0",
+    "draft": false,
+    "prerelease": false,
+    "assets": [
+      {
+        "name": "kotlin-compiler-2.2.0.zip",
+        "browser_download_url": "https://example.test/2.2.0/kotlin-compiler-2.2.0.zip",
+        "size": 81000000
+      },
+      {
+        "name": "kotlin-compiler-2.2.0.zip.sha256",
+        "browser_download_url": "https://example.test/2.2.0/kotlin-compiler-2.2.0.zip.sha256",
+        "size": 64
+      }
+    ]
+  },
+  {
+    "tag_name": "v2.2.0-RC2",
+    "draft": false,
+    "prerelease": true,
+    "assets": [
+      {
+        "name": "kotlin-compiler-2.2.0-RC2.zip",
+        "browser_download_url": "https://example.test/2.2.0-RC2/kotlin-compiler-2.2.0-RC2.zip",
+        "size": 79000000
+      },
+      {
+        "name": "kotlin-compiler-2.2.0-RC2.zip.sha256",
+        "browser_download_url": "https://example.test/2.2.0-RC2/kotlin-compiler-2.2.0-RC2.zip.sha256",
+        "size": 64
+      }
+    ]
+  },
+  {
+    "tag_name": "v2.1.0",
+    "draft": false,
+    "prerelease": false,
+    "assets": [
+      {
+        "name": "kotlin-compiler-2.1.0.sources.jar",
+        "browser_download_url": "https://example.test/2.1.0/sources.jar",
+        "size": 1000
+      }
+    ]
+  },
+  {
+    "tag_name": "v2.3.0",
+    "draft": false,
+    "prerelease": false,
+    "assets": []
+  },
+  {
+    "tag_name": "v2.0.0",
+    "draft": false,
+    "prerelease": false,
+    "assets": [
+      {
+        "name": "kotlin-compiler-2.0.0.zip",
+        "browser_download_url": "https://example.test/2.0.0/kotlin-compiler-2.0.0.zip",
+        "size": 70000000
+      }
+    ]
+  },
+  {
+    "tag_name": "v1.9.25",
+    "draft": false,
+    "prerelease": false,
+    "assets": [
+      {
+        "name": "kotlin-compiler-1.9.25.zip",
+        "browser_download_url": "https://example.test/1.9.25/kotlin-compiler-1.9.25.zip",
+        "size": 60000000
+      }
+    ]
+  }
+]

@@ -1,6 +1,6 @@
 # Virtual Cargo workspace: lets RustRover / rust-analyzer auto-attach workspace crates when the repo root is opened.
 [workspace]
-members = ["kbox-core", "kbox-session-runner-client", "kbox-ui", "kbox-desktop"]
+members = ["kbox-core", "kbox-compilers", "kbox-session-runner-client", "kbox-ui", "kbox-desktop"]
 exclude = ["third_party"] # vendored deps bring their own Cargo workspaces
 resolver = "3"
 
@@ -26,6 +26,7 @@ ropey = { opt-level = 3 }
 [workspace.dependencies]
 # Internal crates
 kbox-core = { path = "kbox-core" }
+kbox-compilers = { path = "kbox-compilers" }
 kbox-session-runner-client = { path = "kbox-session-runner-client" }
 kbox-ui = { path = "kbox-ui" }
 
@@ -47,3 +48,5 @@ lsp-types = "0.97.0"
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 cafebabe = "0.9.0"
 petgraph = "0.8.3"
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
+sha2 = "0.10.9"
