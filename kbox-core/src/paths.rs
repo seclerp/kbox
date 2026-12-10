@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use crate::env::{KBOX_SESSION_RUNNER_LOG, KBOX_SNIPPET_FILE};
+use crate::env::{
+    KBOX_COMPILERS_DIR, KBOX_SELECTED_COMPILER_FILE, KBOX_SESSION_RUNNER_LOG, KBOX_SNIPPET_FILE,
+};
 
 /// Returns the base directory for kbox data (cache, logs, etc.).
 ///
@@ -68,4 +70,34 @@ pub fn last_snippet_file_path() -> PathBuf {
     }
 
     kbox_data_dir().join("snippet")
+}
+
+/// Returns the directory holding downloaded Kotlin compiler releases.
+///
+/// Hierarchy:
+/// 1. `KBOX_COMPILERS_DIR` environment variable (if set and non-empty)
+/// 2. `<kbox_data_dir>/compilers`
+pub fn compilers_dir() -> PathBuf {
+    if let Ok(path) = std::env::var(KBOX_COMPILERS_DIR)
+        && !path.trim().is_empty()
+    {
+        return PathBuf::from(path);
+    }
+
+    kbox_data_dir().join("compilers")
+}
+
+/// Returns the path to the file storing the last selected compiler id.
+///
+/// Hierarchy:
+/// 1. `KBOX_SELECTED_COMPILER_FILE` environment variable (if set and non-empty)
+/// 2. `<kbox_data_dir>/selected-compiler`
+pub fn selected_compiler_file_path() -> PathBuf {
+    if let Ok(path) = std::env::var(KBOX_SELECTED_COMPILER_FILE)
+        && !path.trim().is_empty()
+    {
+        return PathBuf::from(path);
+    }
+
+    kbox_data_dir().join("selected-compiler")
 }

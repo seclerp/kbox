@@ -15,3 +15,9 @@ pub const KOTLINC_SOURCES: &str = "KOTLINC_SOURCES";
 
 /// Path to the file containing the latest edited code snippet.
 pub const KBOX_SNIPPET_FILE: &str = "KBOX_SNIPPET_FILE";
+
+/// Directory holding downloaded Kotlin compiler releases.
+pub const KBOX_COMPILERS_DIR: &str = "KBOX_COMPILERS_DIR";
+
+/// Path to the file containing the last selected compiler id.
+pub const KBOX_SELECTED_COMPILER_FILE: &str = "KBOX_SELECTED_COMPILER_FILE";
