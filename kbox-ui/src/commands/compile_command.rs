@@ -5,7 +5,7 @@ use crate::model::{CompilerModel, FileSystemModel};
 use anyhow::{Error, anyhow};
 use async_trait::async_trait;
 use gpui_kit::{AppContext, AsyncApp, Context, Entity};
-use kbox_core::{CompileResponse, JsCompiler, PipelineResponse, compile_js};
+use kbox_core::{CompileResponse, CompilerTarget, JsCompiler, PipelineResponse, compile_js};
 use kbox_session_runner_client::session::CompilerSession;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -26,10 +26,11 @@ impl CompileCommand {
         logs: &Entity<LogModel>,
         cx: &mut AsyncApp,
     ) -> Result<(PipelineResponse, PathBuf), Error> {
-        let (environment, label) = compiler.read_with(cx, |compiler, _| {
+        let (environment, label, target) = compiler.read_with(cx, |compiler, _| {
             (
                 compiler.environment().cloned().map_err(str::to_owned),
                 compiler.active_label(),
+                compiler.selected_target().cloned(),
             )
         });
         let environment = environment.map_err(|message| anyhow!(message))?;
@@ -52,7 +53,12 @@ impl CompileCommand {
         let pipeline_result = cx
             .background_spawn(async move {
                 let mut session = CompilerSession::start(&environment)?;
-                let result = compile_js(&mut session, &environment, code, &task_output_dir, &args);
+                let result = match target {
+                    Some(CompilerTarget::Js) => {
+                        compile_js(&mut session, &environment, code, &task_output_dir, &args)
+                    }
+                    None => return Err(anyhow!("Please select the compiler target.")),
+                };
                 let closed = session.close();
                 let pipeline_result = result?;
                 if let Err(error) = closed {

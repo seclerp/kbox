@@ -12,6 +12,7 @@ mod outputs_panel;
 mod source_editor;
 mod status_line;
 mod str_util;
+mod target_selector;
 #[cfg(test)]
 mod test_support;
 mod version_selector;

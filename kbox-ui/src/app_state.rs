@@ -3,7 +3,10 @@ use kbox_compilers::{
     CompilerStore, GitHubReleases, InstalledCompiler, ReleaseSource, pick_startup_compiler,
 };
 use kbox_core::paths::compilers_dir;
-use kbox_core::{CompilerId, KotlinVersion, load_selected_compiler_version};
+use kbox_core::{
+    CompilerId, CompilerTarget, KotlinVersion, load_selected_compiler_target,
+    load_selected_compiler_version,
+};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -82,6 +85,14 @@ impl AppState {
             }
         }
 
+        // The saved target, or the only one kbox supports today. The startup pick is not persisted.
+        let saved_target = if config.persist_selection {
+            load_selected_compiler_target().ok().flatten()
+        } else {
+            None
+        };
+        let target = saved_target.unwrap_or(CompilerTarget::Js);
+        compiler.update(cx, |compiler, cx| compiler.activate_target(target, cx));
 
         cx.set_global(Self {
             logs,
@@ -107,6 +118,14 @@ impl AppState {
                 catalog.report_error("Failed to select Kotlin compiler", format!("{error:#}"), cx)
             }),
         }
+    }
+
+    /// Makes `target` the active compile target.
+    pub fn select_target(target: CompilerTarget, cx: &mut App) {
+        Self::global(cx)
+            .compiler
+            .clone()
+            .update(cx, |compiler, cx| compiler.select_target(target, cx));
     }
 
     /// Deletes an installed release. Deleting the active compiler switches to a fallback.
@@ -225,7 +244,7 @@ mod tests {
     use std::rc::Rc;
 
     use gpui_kit::TestAppContext;
-    use kbox_core::{CompilerId, KotlinVersion};
+    use kbox_core::{CompilerId, CompilerTarget, KotlinVersion};
     use tempfile::TempDir;
 
     use super::AppState;
@@ -292,6 +311,23 @@ mod tests {
             assert!(compiler.environment().is_err());
             assert_eq!(compiler.active_label(), None);
         });
+    }
+
+    #[gpui_kit::test]
+    fn startup_selects_the_js_target_by_default(cx: &mut TestAppContext) {
+        let store = TempDir::new().expect("tempdir");
+
+        cx.update(|cx| init_app_state_in(None, store.path().to_path_buf(), cx));
+        cx.run_until_parked();
+
+        let target = cx.update(|cx| {
+            AppState::global(cx)
+                .compiler
+                .read(cx)
+                .selected_target()
+                .copied()
+        });
+        assert_eq!(target, Some(CompilerTarget::Js));
     }
 
     #[gpui_kit::test]

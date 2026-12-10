@@ -9,6 +9,7 @@ use crate::model::compiler_catalog::CompilerCatalogEvent;
 use crate::outputs_panel::OutputsPanel;
 use crate::source_editor::SourceEditorPanel;
 use crate::status_line::StatusLine;
+use crate::target_selector::TargetSelector;
 use crate::version_selector::CompilerSelector;
 use gpui_kit::base::v_flex;
 use gpui_kit::component::{
@@ -48,6 +49,7 @@ pub struct Workspace {
     /// text is the session's args: it survives popup reopen, discarded on exit.
     args_editors: BTreeMap<JsCompiler, Entity<ArgsEditor>>,
     compiler_selector: Entity<CompilerSelector>,
+    target_selector: Entity<TargetSelector>,
     status_line: Entity<StatusLine>,
     /// The dock skin draws tab close buttons only while this handle lives and
     /// [`DockSkin::set_close_button_visible`] was called on it.
@@ -74,6 +76,7 @@ impl Workspace {
             .map(|stage| (*stage, cx.new(|cx| ArgsEditor::new(window, cx))))
             .collect();
         let compiler_selector = cx.new(|cx| CompilerSelector::new(window, cx));
+        let target_selector = cx.new(TargetSelector::new);
 
         // The catalog has no window; this view owns one and shows its errors as toasts.
         let catalog = AppState::global(cx).catalog.clone();
@@ -133,6 +136,7 @@ impl Workspace {
             source,
             args_editors,
             compiler_selector,
+            target_selector,
             status_line,
             _skin: skin,
             _catalog_errors: catalog_errors,
@@ -157,6 +161,7 @@ impl Workspace {
                     .items_center()
                     .gap_3()
                     .child(self.compiler_selector.clone())
+                    .child(self.target_selector.clone())
                     .child(self.compile_button())
                     .child(self.compiler_args_button(cx)),
             )

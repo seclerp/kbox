@@ -3,6 +3,7 @@ use kbox_core::CompilerArg;
 use kbox_core::CompilerEnvironment;
 use kbox_core::CompilerId;
 use kbox_core::CompilerTarget;
+use kbox_core::save_selected_compiler_target;
 use kbox_core::save_selected_compiler_version;
 use kbox_session_runner_client::args_reader::read_compiler_args;
 use std::path::PathBuf;
@@ -13,6 +14,7 @@ const NO_COMPILER_VERSION_MESSAGE: &str = "No Kotlin compiler version is selecte
 pub struct CompilerModel {
     persist_selection: bool,
     selected_version: Option<CompilerId>,
+    selected_target: Option<CompilerTarget>,
     label: Option<String>,
     environment: Result<CompilerEnvironment, String>,
     args: Vec<CompilerArg>,
@@ -25,6 +27,7 @@ impl CompilerModel {
         Self {
             persist_selection: persist_version_selection,
             selected_version: None,
+            selected_target: None,
             label: None,
             environment: Err(NO_COMPILER_VERSION_MESSAGE.to_string()),
             args: Vec::new(),
@@ -61,6 +64,10 @@ impl CompilerModel {
 
     pub fn selected_version(&self) -> Option<&CompilerId> {
         self.selected_version.as_ref()
+    }
+
+    pub fn selected_target(&self) -> Option<&CompilerTarget> {
+        self.selected_target.as_ref()
     }
 
     /// Description of the selected compiler for the compile log, e.g. `Kotlin 2.2.0 (release:2.2.0)`.
@@ -105,6 +112,22 @@ impl CompilerModel {
         self.args.clear();
         self._args_task = Task::ready(());
         cx.notify();
+    }
+
+    /// Makes `target` the active target without persisting it. Used for the startup pick.
+    pub fn activate_target(&mut self, target: CompilerTarget, cx: &mut Context<Self>) {
+        self.selected_target = Some(target);
+        cx.notify();
+    }
+
+    /// Makes `target` the active target and remembers it for the next start.
+    pub fn select_target(&mut self, target: CompilerTarget, cx: &mut Context<Self>) {
+        if self.persist_selection
+            && let Err(error) = save_selected_compiler_target(&target)
+        {
+            log::warn!("failed to save selected compiler target: {error}");
+        }
+        self.activate_target(target, cx);
     }
 
     /// Replaces the environment, clears the args and reloads them in the background.
@@ -235,5 +258,37 @@ mod tests {
         assert!(!saved_after_activate, "the startup pick is not persisted");
         assert!(!saved_without_persistence, "persistence is off");
         assert_eq!(saved.expect("selection saved"), "local");
+    }
+
+    /// The only test that sets `KBOX_SELECTED_COMPILER_TARGET_FILE`; nothing else in the crate reads it.
+    #[gpui_kit::test]
+    fn select_target_persists_the_target_but_activate_does_not(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("selected-target");
+        unsafe {
+            std::env::set_var(kbox_core::env::KBOX_SELECTED_COMPILER_TARGET_FILE, &file);
+        }
+        let persisting = cx.update(|cx| cx.new(|_| CompilerModel::new(true)));
+        let transient = cx.update(|cx| cx.new(|_| CompilerModel::new(false)));
+
+        persisting.update(cx, |model, cx| {
+            model.activate_target(CompilerTarget::Js, cx)
+        });
+        let saved_after_activate = file.exists();
+        transient.update(cx, |model, cx| model.select_target(CompilerTarget::Js, cx));
+        let saved_without_persistence = file.exists();
+        persisting.update(cx, |model, cx| model.select_target(CompilerTarget::Js, cx));
+        let saved = std::fs::read_to_string(&file);
+        unsafe {
+            std::env::remove_var(kbox_core::env::KBOX_SELECTED_COMPILER_TARGET_FILE);
+        }
+        cx.run_until_parked();
+
+        assert!(!saved_after_activate, "the startup pick is not persisted");
+        assert!(!saved_without_persistence, "persistence is off");
+        assert_eq!(saved.expect("selection saved"), "js");
+        persisting.read_with(cx, |model, _| {
+            assert_eq!(model.selected_target(), Some(&CompilerTarget::Js));
+        });
     }
 }
