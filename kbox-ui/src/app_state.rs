@@ -1,14 +1,16 @@
-use gpui_kit::{App, AppContext as _, Entity, Global};
-use kbox_compilers::{CompilerStore, GitHubReleases, ReleaseSource, pick_startup_compiler};
+use gpui_kit::{App, AppContext as _, AsyncApp, Entity, Global, Task};
+use kbox_compilers::{
+    CompilerStore, GitHubReleases, InstalledCompiler, ReleaseSource, pick_startup_compiler,
+};
 use kbox_core::paths::compilers_dir;
-use kbox_core::{CompilerId, load_selected_compiler};
-use std::path::PathBuf;
+use kbox_core::{CompilerId, KotlinVersion, load_selected_compiler};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::model::CompilerModel;
 use crate::model::FileSystemModel;
 use crate::model::OpenDocumentsModel;
-use crate::model::compiler_catalog::CompilerCatalogModel;
+use crate::model::compiler_catalog::{CompilerCatalogModel, display_name};
 use crate::model::log::LogModel;
 
 pub struct AppState {
@@ -103,6 +105,111 @@ impl AppState {
             Err(error) => catalog.update(cx, |catalog, cx| {
                 catalog.report_error("Failed to select Kotlin compiler", format!("{error:#}"), cx)
             }),
+        }
+    }
+
+    /// Deletes an installed release. Deleting the active compiler switches to a fallback.
+    pub fn delete_compiler(version: KotlinVersion, cx: &mut App) {
+        let catalog = Self::global(cx).catalog.clone();
+        let compiler = Self::global(cx).compiler.clone();
+        catalog.update(cx, |catalog, cx| catalog.delete(&version, cx));
+        let id = CompilerId::Release(version);
+        if compiler.read(cx).selected() == Some(&id) {
+            Self::fall_back_from(&id, cx);
+        }
+    }
+
+    /// Rescans the installed compilers. When the active compiler's files are gone, switches to a
+    /// fallback and reports it.
+    pub fn refresh_compilers(cx: &mut App) -> Task<()> {
+        let catalog = Self::global(cx).catalog.clone();
+        let compiler = Self::global(cx).compiler.clone();
+        let rescan = catalog.update(cx, |catalog, cx| catalog.rescan(cx));
+        let active = {
+            let compiler = compiler.read(cx);
+            compiler
+                .selected()
+                .cloned()
+                .zip(compiler.environment().ok().cloned())
+        };
+        cx.spawn(async move |cx: &mut AsyncApp| {
+            rescan.await;
+            let Some((id, environment)) = active else {
+                return;
+            };
+            let missing = cx
+                .background_spawn(async move { environment.missing_file().map(Path::to_path_buf) })
+                .await;
+            if let Some(missing) = missing {
+                cx.update(|cx| Self::report_vanished_compiler(id, &missing, cx));
+            }
+        })
+    }
+
+    fn report_vanished_compiler(id: CompilerId, missing: &Path, cx: &mut App) {
+        let catalog = Self::global(cx).catalog.clone();
+        let compiler = Self::global(cx).compiler.clone();
+        if compiler.read(cx).selected() != Some(&id) {
+            return;
+        }
+        let outcome = match Self::fall_back_from(&id, cx) {
+            Some(fallback) => format!("Switched to {}.", display_name(&fallback)),
+            None => "No compiler is selected.".to_string(),
+        };
+        catalog.update(cx, |catalog, cx| {
+            catalog.report_error(
+                format!("{} is no longer on disk", display_name(&id)),
+                format!("Missing {}. {outcome}", missing.display()),
+                cx,
+            )
+        });
+    }
+
+    /// Activates the startup choice that is not `gone`: local sources, then the newest installed
+    /// stable release, otherwise no compiler. The fallback is not persisted.
+    fn fall_back_from(gone: &CompilerId, cx: &mut App) -> Option<CompilerId> {
+        let catalog = Self::global(cx).catalog.clone();
+        let compiler = Self::global(cx).compiler.clone();
+        let (pick, resolved) = {
+            let catalog = catalog.read(cx);
+            let local = catalog.local_sources().is_some() && *gone != CompilerId::Local;
+            let installed: Vec<InstalledCompiler> = catalog
+                .installed()
+                .iter()
+                .filter(|c| !matches!(gone, CompilerId::Release(version) if *version == c.version))
+                .cloned()
+                .collect();
+            let pick = pick_startup_compiler(local, None, &installed);
+            let resolved = pick.as_ref().map(|id| {
+                catalog
+                    .environment_for(id)
+                    .map(|environment| (catalog.label_for(id, &environment), environment))
+            });
+            (pick, resolved)
+        };
+
+        match (pick, resolved) {
+            (Some(id), Some(Ok((label, environment)))) => {
+                compiler.update(cx, |compiler, cx| {
+                    compiler.activate(id.clone(), label, environment, cx)
+                });
+                Some(id)
+            }
+            (Some(id), Some(Err(error))) => {
+                compiler.update(cx, |compiler, cx| compiler.clear(cx));
+                catalog.update(cx, |catalog, cx| {
+                    catalog.report_error(
+                        format!("Failed to switch to {}", display_name(&id)),
+                        format!("{error:#}"),
+                        cx,
+                    )
+                });
+                None
+            }
+            _ => {
+                compiler.update(cx, |compiler, cx| compiler.clear(cx));
+                None
+            }
         }
     }
 
@@ -219,5 +326,135 @@ mod tests {
 
         assert_eq!(selected(cx), Some(release("2.2.0")));
         assert_eq!(*errors.borrow(), vec!["Failed to select Kotlin compiler"]);
+    }
+
+    /// Kotlin sources whose `dist/lib` resolves.
+    fn fake_sources(root: &std::path::Path) -> std::path::PathBuf {
+        let lib = root.join("dist/lib");
+        std::fs::create_dir_all(&lib).expect("create lib");
+        std::fs::write(lib.join("kotlin-compiler.jar"), "").expect("write jar");
+        std::fs::write(lib.join("kotlin-stdlib.klib"), "").expect("write stdlib");
+        root.to_path_buf()
+    }
+
+    fn refresh(cx: &mut TestAppContext) {
+        let refreshing = cx.update(AppState::refresh_compilers);
+        cx.run_until_parked();
+        drop(refreshing);
+    }
+
+    #[gpui_kit::test]
+    fn deleting_the_active_release_falls_back_to_the_newest_stable_one(cx: &mut TestAppContext) {
+        let store = TempDir::new().expect("tempdir");
+        install_fake_release(store.path(), "2.2.0");
+        install_fake_release(store.path(), "2.1.0");
+        install_fake_release(store.path(), "2.3.0-RC");
+        cx.update(|cx| init_app_state_in(None, store.path().to_path_buf(), cx));
+        cx.run_until_parked();
+        let errors = record_errors(cx);
+
+        cx.update(|cx| AppState::delete_compiler(version("2.2.0"), cx));
+        assert_eq!(selected(cx), Some(release("2.1.0")));
+        cx.run_until_parked();
+
+        assert!(!store.path().join("release-2.2.0").exists());
+        assert!(errors.borrow().is_empty(), "{:?}", errors.borrow());
+    }
+
+    #[gpui_kit::test]
+    fn deleting_the_active_release_prefers_local_sources(cx: &mut TestAppContext) {
+        let store = TempDir::new().expect("tempdir");
+        let sources = TempDir::new().expect("tempdir");
+        install_fake_release(store.path(), "2.2.0");
+        install_fake_release(store.path(), "2.1.0");
+        let sources = fake_sources(sources.path());
+        cx.update(|cx| init_app_state_in(Some(sources), store.path().to_path_buf(), cx));
+        cx.run_until_parked();
+        cx.update(|cx| AppState::select_compiler(release("2.2.0"), cx));
+
+        cx.update(|cx| AppState::delete_compiler(version("2.2.0"), cx));
+        cx.run_until_parked();
+
+        assert_eq!(selected(cx), Some(CompilerId::Local));
+    }
+
+    #[gpui_kit::test]
+    fn deleting_the_last_release_leaves_no_compiler(cx: &mut TestAppContext) {
+        let store = TempDir::new().expect("tempdir");
+        install_fake_release(store.path(), "2.2.0");
+        cx.update(|cx| init_app_state_in(None, store.path().to_path_buf(), cx));
+        cx.run_until_parked();
+
+        cx.update(|cx| AppState::delete_compiler(version("2.2.0"), cx));
+        cx.run_until_parked();
+
+        assert_eq!(selected(cx), None);
+        cx.update(|cx| {
+            let compiler = AppState::global(cx).compiler.read(cx);
+            assert!(compiler.environment().is_err());
+            assert_eq!(compiler.active_label(), None);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn deleting_another_release_keeps_the_selection(cx: &mut TestAppContext) {
+        let store = TempDir::new().expect("tempdir");
+        install_fake_release(store.path(), "2.2.0");
+        install_fake_release(store.path(), "2.1.0");
+        cx.update(|cx| init_app_state_in(None, store.path().to_path_buf(), cx));
+        cx.run_until_parked();
+
+        cx.update(|cx| AppState::delete_compiler(version("2.1.0"), cx));
+        cx.run_until_parked();
+
+        assert_eq!(selected(cx), Some(release("2.2.0")));
+        assert!(!store.path().join("release-2.1.0").exists());
+    }
+
+    #[gpui_kit::test]
+    fn refresh_falls_back_and_reports_an_active_release_removed_outside_kbox(
+        cx: &mut TestAppContext,
+    ) {
+        let store = TempDir::new().expect("tempdir");
+        install_fake_release(store.path(), "2.2.0");
+        install_fake_release(store.path(), "2.1.0");
+        cx.update(|cx| init_app_state_in(None, store.path().to_path_buf(), cx));
+        cx.run_until_parked();
+        let errors = record_errors(cx);
+
+        std::fs::remove_dir_all(store.path().join("release-2.2.0")).expect("remove outside kbox");
+        refresh(cx);
+
+        assert_eq!(selected(cx), Some(release("2.1.0")));
+        assert_eq!(*errors.borrow(), vec!["Kotlin 2.2.0 is no longer on disk"]);
+        let installed: Vec<String> = cx.update(|cx| {
+            let catalog = AppState::global(cx).catalog.read(cx);
+            catalog
+                .installed()
+                .iter()
+                .map(|c| c.version.to_string())
+                .collect()
+        });
+        assert_eq!(installed, vec!["2.1.0"]);
+    }
+
+    #[gpui_kit::test]
+    fn refresh_leaves_an_intact_compiler_alone(cx: &mut TestAppContext) {
+        let store = TempDir::new().expect("tempdir");
+        install_fake_release(store.path(), "2.2.0");
+        install_fake_release(store.path(), "2.1.0");
+        cx.update(|cx| init_app_state_in(None, store.path().to_path_buf(), cx));
+        cx.run_until_parked();
+        let errors = record_errors(cx);
+
+        std::fs::remove_dir_all(store.path().join("release-2.1.0")).expect("remove outside kbox");
+        refresh(cx);
+
+        assert_eq!(selected(cx), Some(release("2.2.0")));
+        assert!(errors.borrow().is_empty(), "{:?}", errors.borrow());
+    }
+
+    fn version(text: &str) -> KotlinVersion {
+        KotlinVersion::parse(text).expect("valid version")
     }
 }

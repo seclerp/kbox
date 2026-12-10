@@ -19,7 +19,7 @@ use crate::model::compiler_catalog::{
     CatalogEntry, CompilerCatalogModel, EntryStatus, display_name,
 };
 
-/// Side of the square row buttons (download, cancel); their icons take three quarters of it.
+/// Side of the square row buttons (download, cancel, delete); their icons take three quarters of it.
 const ROW_BUTTON_SIZE: Pixels = px(24.);
 
 /// One width for every download bar; it still fits beside the longest pre-release label.
@@ -174,6 +174,9 @@ impl CompilerSelector {
                 .text_color(muted)
                 .child(self.download_progress(&version, progress))
                 .child(self.cancel_button(version)),
+            (EntryStatus::Installed, Some(version)) => {
+                row.child(div().flex_1()).child(self.delete_button(version))
+            }
             _ => row.child(div().flex_1()),
         };
 
@@ -238,6 +241,19 @@ impl CompilerSelector {
         })
     }
 
+    /// Deletes an installed release right away; the click does not select the row behind it.
+    fn delete_button(&self, version: KotlinVersion) -> impl IntoElement + use<> {
+        row_icon_button(
+            format!("delete-{version}"),
+            CatalogIcon::Trash,
+            format!("Delete Kotlin {version}"),
+        )
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            AppState::delete_compiler(version.clone(), cx);
+        })
+    }
+
     /// Determinate while the size is known, indeterminate otherwise. Fixed width, right-aligned
     /// next to the cancel button, so every bar lines up.
     fn download_progress(
@@ -272,6 +288,10 @@ impl Render for CompilerSelector {
         };
         let on_open_change = cx.listener(|this, open: &bool, _, cx| {
             this.open = *open;
+            if *open {
+                // Catches compilers removed from disk outside kbox.
+                AppState::refresh_compilers(cx).detach();
+            }
             cx.notify();
         });
         Popover::new("compiler-selector")
@@ -283,7 +303,7 @@ impl Render for CompilerSelector {
     }
 }
 
-/// Shared styling of the download and cancel buttons in a version row.
+/// Shared styling of the download, cancel and delete buttons in a version row.
 fn row_icon_button(
     id: impl Into<SharedString>,
     icon: impl Into<Icon>,
@@ -401,6 +421,43 @@ mod tests {
             let entries = selector.catalog.read(cx).entries();
             assert_eq!(entries.len(), 2, "local sources and the installed release");
             assert!(filter_entries(&entries, &query).is_empty());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn delete_button_removes_the_release_without_selecting_its_row(cx: &mut TestAppContext) {
+        let store = tempfile::tempdir().expect("tempdir");
+        install_fake_release(store.path(), "2.2.0");
+        install_fake_release(store.path(), "2.1.0");
+        cx.update(|cx| {
+            crate::init(cx);
+            init_app_state_in(None, store.path().to_path_buf(), cx);
+        });
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| CompilerSelector::new(window, cx))
+            })
+        });
+        cx.run_until_parked();
+        let (window, selector) = ready(opening).expect("open test window");
+
+        cx.update_window(window, |_, window, cx| {
+            selector.update(cx, |selector, cx| {
+                selector.open = true;
+                cx.notify();
+            });
+            window.render_frame(cx);
+            window.click("delete-2.2.0", cx);
+        })
+        .expect("window is still open");
+        cx.run_until_parked();
+
+        assert!(!store.path().join("release-2.2.0").exists());
+        cx.update(|cx| {
+            assert!(selector.read(cx).open, "deleting does not select and close");
+            let selected = AppState::global(cx).compiler.read(cx).selected().cloned();
+            let fallback = KotlinVersion::parse("2.1.0").expect("valid version");
+            assert_eq!(selected, Some(CompilerId::Release(fallback)));
         });
     }
 

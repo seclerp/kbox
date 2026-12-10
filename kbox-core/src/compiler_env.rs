@@ -32,6 +32,17 @@ impl CompilerEnvironment {
         self.build_version.as_deref()
     }
 
+    /// The first compiler jar or Kotlin/JS stdlib file that no longer exists, if any.
+    ///
+    /// Touches the file system once per file, so call it off the UI thread.
+    pub fn missing_file(&self) -> Option<&Path> {
+        self.jar_files
+            .iter()
+            .chain(std::iter::once(&self.js_stdlib_file))
+            .find(|path| !path.is_file())
+            .map(PathBuf::as_path)
+    }
+
     pub fn from_sources(sources: PathBuf) -> Result<Self, Error> {
         if !sources.is_dir() {
             return Err(anyhow!(
@@ -322,6 +333,25 @@ mod tests {
         let err = CompilerEnvironment::from_sources(dir.path().to_path_buf())
             .expect_err("missing stdlib should return error");
         assert!(err.to_string().contains("stdlib"));
+    }
+
+    #[test]
+    fn missing_file_reports_the_first_removed_jar_or_stdlib() {
+        let dir = tempdir().expect("tempdir");
+        let lib = dir.path().join("dist/lib");
+        fs::create_dir_all(&lib).expect("create lib");
+        let jar = lib.join("kotlin-compiler.jar");
+        let stdlib = lib.join("kotlin-stdlib.klib");
+        fs::write(&jar, "").expect("write jar");
+        fs::write(&stdlib, "").expect("write stdlib");
+        let env = CompilerEnvironment::from_sources(dir.path().to_path_buf())
+            .expect("should resolve dist/lib layout");
+
+        assert_eq!(env.missing_file(), None);
+        fs::remove_file(&stdlib).expect("remove stdlib");
+        assert_eq!(env.missing_file(), Some(stdlib.as_path()));
+        fs::remove_file(&jar).expect("remove jar");
+        assert_eq!(env.missing_file(), Some(jar.as_path()));
     }
 
     #[test]

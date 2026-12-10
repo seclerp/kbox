@@ -66,6 +66,23 @@ impl CompilerStore {
         self.root.join(format!("{RELEASE_DIR_PREFIX}{version}"))
     }
 
+    /// Uninstalls a release. Removing one that is not installed is not an error.
+    ///
+    /// The release directory is first renamed into `.partial/`, which uninstalls it in one step
+    /// and frees its name for a new install; the files are deleted after that. Leftovers of an
+    /// interrupted delete are removed by [`Self::clean_partials`].
+    pub fn remove(&self, version: &KotlinVersion) -> Result<(), CompilersError> {
+        let dir = self.release_dir(version);
+        if !dir.exists() {
+            return Ok(());
+        }
+        fs::create_dir_all(self.partial_dir())?;
+        let doomed = self.unique_partial_dir();
+        fs::rename(&dir, &doomed)?;
+        fs::remove_dir_all(&doomed)?;
+        Ok(())
+    }
+
     /// Lists installed releases. Only directories that contain the `kbox.json` marker count.
     pub fn installed(&self) -> Result<Vec<InstalledCompiler>, CompilersError> {
         if !self.root.is_dir() {
@@ -212,6 +229,40 @@ mod tests {
         assert!(installed.is_dir(), "marked release must be kept");
         assert!(!stale_release.exists(), "unmarked release must be removed");
         assert!(!store.partial_dir().exists(), "partial dir must be removed");
+    }
+
+    #[test]
+    fn remove_uninstalls_the_release_and_leaves_no_files() {
+        let dir = tempdir().expect("tempdir");
+        let store = CompilerStore::new(dir.path().to_path_buf());
+        let removed = make_installed(&store, "2.1.0");
+        fs::create_dir_all(removed.join("kotlinc/lib")).expect("lib");
+        fs::write(removed.join("kotlinc/lib/kotlin-compiler.jar"), "jar").expect("jar");
+        let kept = make_installed(&store, "2.2.0");
+
+        store.remove(&version("2.1.0")).expect("remove");
+
+        assert!(!removed.exists());
+        assert!(kept.is_dir());
+        let versions: Vec<String> = store
+            .installed()
+            .expect("scan")
+            .iter()
+            .map(|c| c.version.to_string())
+            .collect();
+        assert_eq!(versions, vec!["2.2.0"]);
+        let leftovers = fs::read_dir(store.partial_dir())
+            .expect("partial dir")
+            .count();
+        assert_eq!(leftovers, 0, "nothing is left under .partial");
+    }
+
+    #[test]
+    fn remove_of_a_missing_release_succeeds() {
+        let dir = tempdir().expect("tempdir");
+        let store = CompilerStore::new(dir.path().join("compilers"));
+
+        store.remove(&version("2.1.0")).expect("nothing to remove");
     }
 
     #[test]

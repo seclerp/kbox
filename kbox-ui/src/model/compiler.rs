@@ -97,6 +97,16 @@ impl CompilerModel {
         self.activate(id, label, environment, cx);
     }
 
+    /// Leaves no compiler selected; compiling then asks to pick or download one.
+    pub fn clear(&mut self, cx: &mut Context<Self>) {
+        self.selected = None;
+        self.label = None;
+        self.environment = Err(NO_COMPILER_MESSAGE.to_string());
+        self.args.clear();
+        self._args_task = Task::ready(());
+        cx.notify();
+    }
+
     /// Replaces the environment, clears the args and reloads them in the background.
     pub fn set_environment(&mut self, environment: CompilerEnvironment, cx: &mut Context<Self>) {
         self.args.clear();

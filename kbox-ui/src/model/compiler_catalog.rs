@@ -51,7 +51,10 @@ pub struct CompilerCatalogModel {
     local_sources: Option<PathBuf>,
     remote: Vec<RemoteRelease>,
     installed: Vec<InstalledCompiler>,
+    /// Bumped on every local change of `installed`, so an older rescan cannot undo it.
+    installed_generation: u64,
     downloads: HashMap<KotlinVersion, ActiveDownload>,
+    removals: HashMap<KotlinVersion, Task<()>>,
     _load_task: Task<()>,
 }
 
@@ -81,7 +84,9 @@ impl CompilerCatalogModel {
             local_sources,
             remote: cached,
             installed,
+            installed_generation: 0,
             downloads: HashMap::new(),
+            removals: HashMap::new(),
             _load_task: load_task,
         }
     }
@@ -182,7 +187,10 @@ impl CompilerCatalogModel {
     }
 
     pub fn start_download(&mut self, version: KotlinVersion, cx: &mut Context<Self>) {
-        if self.downloads.contains_key(&version) || self.is_installed(&version) {
+        if self.downloads.contains_key(&version)
+            || self.removals.contains_key(&version)
+            || self.is_installed(&version)
+        {
             return;
         }
         let Some(release) = self.remote.iter().find(|r| r.version == version).cloned() else {
@@ -296,6 +304,7 @@ impl CompilerCatalogModel {
             Ok(installed) => {
                 self.installed.retain(|c| c.version != installed.version);
                 self.installed.push(installed);
+                self.installed_generation += 1;
                 cx.emit(CompilerCatalogEvent::Installed(version.clone()));
             }
             Err(error) if error.is_cancelled() => {}
@@ -305,6 +314,78 @@ impl CompilerCatalogModel {
             }),
         }
         cx.notify();
+    }
+
+    /// Uninstalls a release: it leaves the installed list at once, and its files are removed in
+    /// the background. Releases that are not installed or still downloading are left alone.
+    pub fn delete(&mut self, version: &KotlinVersion, cx: &mut Context<Self>) {
+        if !self.is_installed(version)
+            || self.downloads.contains_key(version)
+            || self.removals.contains_key(version)
+        {
+            return;
+        }
+        self.installed.retain(|c| &c.version != version);
+        self.installed_generation += 1;
+
+        let store = self.store.clone();
+        let worker_version = version.clone();
+        let removal_version = version.clone();
+        let task = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let (result, installed) = cx
+                .background_spawn(async move {
+                    let result = store.remove(&worker_version);
+                    (result, store.installed())
+                })
+                .await;
+            let _ = this.update(cx, |model, cx| {
+                model.finish_removal(&removal_version, result, installed, cx);
+            });
+        });
+        self.removals.insert(version.clone(), task);
+        cx.notify();
+    }
+
+    /// On failure the installed list is re-read, so a release whose files are still there is
+    /// listed again.
+    fn finish_removal(
+        &mut self,
+        version: &KotlinVersion,
+        result: Result<(), CompilersError>,
+        installed: Result<Vec<InstalledCompiler>, CompilersError>,
+        cx: &mut Context<Self>,
+    ) {
+        self.removals.remove(version);
+        if let Err(error) = result {
+            cx.emit(CompilerCatalogEvent::Error {
+                title: format!("Failed to delete Kotlin {version}").into(),
+                message: error.to_string().into(),
+            });
+            if let Ok(installed) = installed {
+                self.installed = installed;
+                self.installed_generation += 1;
+            }
+        }
+        cx.notify();
+    }
+
+    /// Re-reads the installed releases off the UI thread, e.g. after files were removed
+    /// outside kbox. A scan that overlaps an install or a delete is dropped.
+    pub fn rescan(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        let store = self.store.clone();
+        let generation = self.installed_generation;
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let installed = cx.background_spawn(async move { store.installed() }).await;
+            let _ = this.update(cx, |model, cx| match installed {
+                Ok(mut installed) if model.installed_generation == generation => {
+                    installed.retain(|c| !model.removals.contains_key(&c.version));
+                    model.installed = installed;
+                    cx.notify();
+                }
+                Ok(_) => {}
+                Err(error) => log::warn!("failed to scan installed compilers: {error}"),
+            });
+        })
     }
 
     /// Reports an error from outside the catalog, such as a failed selection.
@@ -657,5 +738,112 @@ mod tests {
 
         cx.run_until_parked();
         cx.update(|cx| assert!(model.read(cx).downloads.is_empty()));
+    }
+
+    #[gpui_kit::test]
+    fn delete_uninstalls_at_once_and_removes_the_files(cx: &mut TestAppContext) {
+        let dir = TempDir::new().expect("tempdir");
+        install_marker(dir.path(), "2.1.0");
+        install_marker(dir.path(), "2.0.0");
+        let source = FakeReleases {
+            releases: vec![release("2.1.0", false)],
+            fail_list: false,
+        };
+        let model = catalog(cx, source, dir.path(), false);
+        cx.run_until_parked();
+
+        cx.update(|cx| {
+            model.update(cx, |model, cx| {
+                model.delete(&version("2.1.0"), cx);
+                model.delete(&version("2.0.0"), cx);
+            });
+        });
+        let entries = snapshot(cx, &model);
+        assert_eq!(
+            labels(&entries),
+            vec!["Kotlin 2.1.0"],
+            "2.0.0 is not on GitHub"
+        );
+        assert_eq!(status(&entries, "Kotlin 2.1.0"), EntryStatus::NotInstalled);
+
+        cx.run_until_parked();
+        assert!(!dir.path().join("release-2.1.0").exists());
+        assert!(!dir.path().join("release-2.0.0").exists());
+        cx.update(|cx| {
+            let model = model.read(cx);
+            assert!(model.removals.is_empty());
+            assert!(model.installed().is_empty());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn delete_ignores_versions_that_are_not_installed(cx: &mut TestAppContext) {
+        let dir = TempDir::new().expect("tempdir");
+        let source = FakeReleases {
+            releases: vec![release("2.1.0", false)],
+            fail_list: false,
+        };
+        let model = catalog(cx, source, dir.path(), false);
+        cx.run_until_parked();
+
+        cx.update(|cx| {
+            model.update(cx, |model, cx| {
+                model.start_download(version("2.1.0"), cx);
+                model.delete(&version("2.1.0"), cx);
+            });
+        });
+
+        cx.update(|cx| {
+            let model = model.read(cx);
+            assert!(model.removals.is_empty());
+            assert_eq!(model.downloads.len(), 1, "the download keeps running");
+        });
+        cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn rescan_picks_up_releases_removed_or_added_outside_kbox(cx: &mut TestAppContext) {
+        let dir = TempDir::new().expect("tempdir");
+        install_marker(dir.path(), "2.1.0");
+        let source = FakeReleases {
+            releases: Vec::new(),
+            fail_list: false,
+        };
+        let model = catalog(cx, source, dir.path(), false);
+        cx.run_until_parked();
+
+        fs::remove_dir_all(dir.path().join("release-2.1.0")).expect("remove outside kbox");
+        install_marker(dir.path(), "2.2.0");
+        let rescan = cx.update(|cx| model.update(cx, |model, cx| model.rescan(cx)));
+        cx.run_until_parked();
+        drop(rescan);
+
+        let entries = snapshot(cx, &model);
+        assert_eq!(labels(&entries), vec!["Kotlin 2.2.0"]);
+        assert_eq!(status(&entries, "Kotlin 2.2.0"), EntryStatus::Installed);
+    }
+
+    #[gpui_kit::test]
+    fn rescan_that_overlaps_a_delete_does_not_bring_the_release_back(cx: &mut TestAppContext) {
+        let dir = TempDir::new().expect("tempdir");
+        install_marker(dir.path(), "2.1.0");
+        let source = FakeReleases {
+            releases: Vec::new(),
+            fail_list: false,
+        };
+        let model = catalog(cx, source, dir.path(), false);
+        cx.run_until_parked();
+
+        let rescan = cx.update(|cx| {
+            model.update(cx, |model, cx| {
+                let rescan = model.rescan(cx);
+                model.delete(&version("2.1.0"), cx);
+                rescan
+            })
+        });
+        cx.run_until_parked();
+        drop(rescan);
+
+        cx.update(|cx| assert!(model.read(cx).installed().is_empty()));
     }
 }

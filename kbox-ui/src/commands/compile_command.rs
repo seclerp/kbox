@@ -81,6 +81,8 @@ impl Command for CompileCommand {
             logs.clear(cx);
             logs.info("Starting Kotlin/JS compilation…", cx);
         });
+        // Switches away from a compiler whose files were removed since it was selected.
+        cx.update(AppState::refresh_compilers).await;
 
         match self.run_pipeline(&compiler, &file_system, &logs, cx).await {
             Ok((pipeline_result, output_dir)) => {
@@ -145,7 +147,7 @@ mod tests {
     use crate::AppState;
     use crate::commands::Command;
     use crate::model::log::{LogEntry, LogEvent, LogLevel};
-    use crate::test_support::init_app_state;
+    use crate::test_support::{init_app_state, init_app_state_in, install_fake_release};
     use gpui_kit::TestAppContext;
     use std::cell::RefCell;
     use std::collections::BTreeMap;
@@ -159,7 +161,11 @@ mod tests {
         cx.update(|cx| {
             init_app_state(kotlinc_sources, cx);
         });
+        execute_compile(cx)
+    }
 
+    /// Runs a compile against the already initialized [`AppState`].
+    fn execute_compile(cx: &mut TestAppContext) -> (Result<(), anyhow::Error>, Vec<LogEntry>) {
         let logs = cx.read(|cx| AppState::global(cx).logs.clone());
         let recorded = Rc::new(RefCell::new(Vec::<LogEntry>::new()));
         let _subscription = cx.update(|cx| {
@@ -255,6 +261,24 @@ mod tests {
         assert!(
             entries.iter().any(|entry| entry.message == expected),
             "expected a log entry '{expected}', got: {entries:?}"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn compiles_with_a_fallback_when_the_active_release_was_removed(cx: &mut TestAppContext) {
+        let store = tempfile::tempdir().expect("tempdir");
+        install_fake_release(store.path(), "2.2.0");
+        install_fake_release(store.path(), "2.1.0");
+        cx.update(|cx| init_app_state_in(None, store.path().to_path_buf(), cx));
+        cx.run_until_parked();
+        std::fs::remove_dir_all(store.path().join("release-2.2.0")).expect("remove outside kbox");
+
+        let (_result, entries) = execute_compile(cx);
+
+        let messages: Vec<&str> = entries.iter().map(|entry| entry.message.as_str()).collect();
+        assert!(
+            messages.contains(&"Compiling with Kotlin 2.1.0 (release:2.1.0)"),
+            "{messages:?}"
         );
     }
 
