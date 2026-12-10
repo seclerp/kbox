@@ -15,6 +15,8 @@ use crate::model::FileSystemModel;
 use crate::model::OpenDocumentsModel;
 use crate::model::compiler_catalog::{CompilerCatalogModel, display_name};
 use crate::model::log::LogModel;
+use crate::model::session::SessionModel;
+use crate::runner::{JsRunner, NodeRunner};
 
 pub struct AppState {
     pub logs: Entity<LogModel>,
@@ -22,14 +24,16 @@ pub struct AppState {
     pub open_documents: Entity<OpenDocumentsModel>,
     pub compiler: Entity<CompilerModel>,
     pub catalog: Entity<CompilerCatalogModel>,
+    pub session: Entity<SessionModel>,
 }
 
-/// Where the compiler catalog gets its releases and stores downloads, and whether selections persist.
+/// Configures compiler discovery, selection persistence and the runner for programs.
 pub struct AppConfig {
     pub kotlinc_sources: Option<PathBuf>,
     pub release_source: Arc<dyn ReleaseSource>,
     pub store: CompilerStore,
     pub persist_selection: bool,
+    pub runner: Option<Arc<dyn JsRunner>>,
 }
 
 impl Global for AppState {}
@@ -42,6 +46,7 @@ impl AppState {
                 release_source: Arc::new(GitHubReleases::new()),
                 store: CompilerStore::new(compilers_dir()),
                 persist_selection: true,
+                runner: None,
             },
             cx,
         );
@@ -51,6 +56,13 @@ impl AppState {
         let logs = cx.new(|_| LogModel::new());
         let file_system = cx.new(FileSystemModel::new);
         let open_documents = cx.new(|_| OpenDocumentsModel::new());
+        let session = cx.new(|_| {
+            SessionModel::new(
+                config
+                    .runner
+                    .unwrap_or_else(|| Arc::new(NodeRunner::from_env())),
+            )
+        });
         let local_sources = config.kotlinc_sources.clone();
         let catalog = cx.new(|cx| {
             CompilerCatalogModel::new(
@@ -100,6 +112,7 @@ impl AppState {
             open_documents,
             compiler,
             catalog,
+            session,
         });
     }
 

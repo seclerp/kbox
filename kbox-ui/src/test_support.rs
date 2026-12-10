@@ -11,6 +11,7 @@ use kbox_compilers::{CompilerStore, CompilersError, ReleaseSource, RemoteRelease
 
 use crate::AppState;
 use crate::app_state::AppConfig;
+use crate::runner::JsRunner;
 
 /// A release source that never reaches the network and lists nothing.
 struct OfflineReleases;
@@ -54,7 +55,13 @@ pub(crate) fn init_app_state_in(
     store_root: PathBuf,
     cx: &mut App,
 ) {
-    init_app_state_with_source(kotlinc_sources, Arc::new(OfflineReleases), store_root, cx);
+    init_app_state_with_source(
+        kotlinc_sources,
+        Arc::new(OfflineReleases),
+        store_root,
+        None,
+        cx,
+    );
 }
 
 /// Like [`init_app_state_in`], with GitHub listing `releases`; downloading them fails.
@@ -63,13 +70,36 @@ pub(crate) fn init_app_state_with_releases(
     store_root: PathBuf,
     cx: &mut App,
 ) {
-    init_app_state_with_source(None, Arc::new(ListedReleases(releases)), store_root, cx);
+    init_app_state_with_source(
+        None,
+        Arc::new(ListedReleases(releases)),
+        store_root,
+        None,
+        cx,
+    );
+}
+
+/// Like [`init_app_state`], with an injected runner for compiled programs.
+pub(crate) fn init_app_state_with_runner(
+    kotlinc_sources: Option<PathBuf>,
+    runner: Arc<dyn JsRunner>,
+    cx: &mut App,
+) {
+    let root = tempfile::tempdir().expect("temp store").keep();
+    init_app_state_with_source(
+        kotlinc_sources,
+        Arc::new(OfflineReleases),
+        root,
+        Some(runner),
+        cx,
+    );
 }
 
 fn init_app_state_with_source(
     kotlinc_sources: Option<PathBuf>,
     release_source: Arc<dyn ReleaseSource>,
     store_root: PathBuf,
+    runner: Option<Arc<dyn JsRunner>>,
     cx: &mut App,
 ) {
     AppState::init_with(
@@ -78,6 +108,7 @@ fn init_app_state_with_source(
             release_source,
             store: CompilerStore::new(store_root),
             persist_selection: false,
+            runner,
         },
         cx,
     );

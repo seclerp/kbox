@@ -24,3 +24,6 @@ pub const KBOX_SELECTED_COMPILER_VERSION_FILE: &str = "KBOX_SELECTED_COMPILER_VE
 
 /// Path to the file containing the last selected compiler target.
 pub const KBOX_SELECTED_COMPILER_TARGET_FILE: &str = "KBOX_SELECTED_COMPILER_TARGET_FILE";
+
+/// Path to the Node.js executable used to run compiled Kotlin/JS programs; defaults to `node` on PATH.
+pub const KBOX_NODE: &str = "KBOX_NODE";

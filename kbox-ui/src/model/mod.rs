@@ -4,6 +4,7 @@ mod document;
 mod fs;
 pub mod log;
 pub mod lsp;
+pub mod session;
 
 pub use compiler::CompilerModel;
 pub use document::OpenDocumentsModel;
