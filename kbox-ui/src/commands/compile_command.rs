@@ -23,13 +23,21 @@ impl CompileCommand {
         &self,
         compiler: &Entity<CompilerModel>,
         file_system: &Entity<FileSystemModel>,
+        logs: &Entity<LogModel>,
         cx: &mut AsyncApp,
     ) -> Result<(PipelineResponse, PathBuf), Error> {
-        let environment = compiler
-            .read_with(cx, |compiler, _| {
-                compiler.environment().cloned().map_err(str::to_owned)
-            })
-            .map_err(|message| anyhow!(message))?;
+        let (environment, label) = compiler.read_with(cx, |compiler, _| {
+            (
+                compiler.environment().cloned().map_err(str::to_owned),
+                compiler.active_label(),
+            )
+        });
+        let environment = environment.map_err(|message| anyhow!(message))?;
+        if let Some(label) = label {
+            logs.update(cx, |logs, cx| {
+                logs.info(format!("Compiling with {label}"), cx);
+            });
+        }
         let output_dir = allocate_dir()?;
 
         // Point the OUTPUTS tree at the new dir before compiling, so
@@ -74,7 +82,7 @@ impl Command for CompileCommand {
             logs.info("Starting Kotlin/JS compilation…", cx);
         });
 
-        match self.run_pipeline(&compiler, &file_system, cx).await {
+        match self.run_pipeline(&compiler, &file_system, &logs, cx).await {
             Ok((pipeline_result, output_dir)) => {
                 logs.update(cx, |logs, cx| {
                     for (name, module_result) in &pipeline_result.klib {
@@ -224,6 +232,29 @@ mod tests {
                 |entry| entry.level == LogLevel::Error && entry.message == format!("{error:#}")
             ),
             "expected an Error log entry matching '{error:#}', got: {entries:?}"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn logs_which_compiler_is_used(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let sources = dir.path().to_path_buf();
+        let lib = sources.join("dist/kotlinc/lib");
+        std::fs::create_dir_all(&lib).expect("create lib dir");
+        std::fs::write(lib.join("kotlin-compiler.jar"), b"").expect("write jar");
+        std::fs::write(lib.join("kotlin-stdlib.klib"), b"").expect("write stdlib");
+        std::fs::write(sources.join("dist/kotlinc/build.txt"), "2.5.255-SNAPSHOT")
+            .expect("write build.txt");
+
+        let (_result, entries) = run_compile(cx, Some(sources.clone()));
+
+        let expected = format!(
+            "Compiling with local Kotlin sources 2.5.255-SNAPSHOT ({})",
+            sources.display()
+        );
+        assert!(
+            entries.iter().any(|entry| entry.message == expected),
+            "expected a log entry '{expected}', got: {entries:?}"
         );
     }
 
