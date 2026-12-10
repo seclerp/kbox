@@ -14,6 +14,7 @@ use std::fmt;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// Longest quote of an offending reply line in a [`RunnerError::Protocol`] reason.
 const MAX_QUOTED_CHARS: usize = 200;
@@ -183,23 +184,53 @@ fn quote(line: &str) -> String {
 }
 
 /// Kills the runner on drop, so a dropped session never leaves a JVM behind.
+///
+/// The child is shared, so a [`SessionKillHandle`] can kill it from another thread.
 #[derive(Debug)]
 struct ChildGuard {
-    child: Option<Child>,
+    child: Arc<Mutex<Option<Child>>>,
 }
 
 impl ChildGuard {
+    fn new(child: Child) -> Self {
+        Self {
+            child: Arc::new(Mutex::new(Some(child))),
+        }
+    }
+
     /// Waits for the runner; taking the child first keeps this guard's drop from killing it.
-    fn wait(mut self) -> io::Result<ExitStatus> {
-        self.child.take().expect("runner child present").wait()
+    fn wait(self) -> io::Result<ExitStatus> {
+        let child = lock_child(&self.child).take();
+        child.expect("runner child present").wait()
     }
 }
 
 impl Drop for ChildGuard {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
+        if let Some(mut child) = lock_child(&self.child).take() {
             let _ = child.kill();
             let _ = child.wait();
+        }
+    }
+}
+
+fn lock_child(child: &Mutex<Option<Child>>) -> MutexGuard<'_, Option<Child>> {
+    child.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Kills a session's runner from another thread, e.g. to stop a compile that waits for a reply.
+///
+/// The pending call then fails with [`RunnerError::Exited`].
+#[derive(Clone, Debug)]
+pub struct SessionKillHandle {
+    child: Arc<Mutex<Option<Child>>>,
+}
+
+impl SessionKillHandle {
+    /// Kills the runner if it is still running; does nothing once the session has closed.
+    pub fn kill(&self) {
+        if let Some(child) = lock_child(&self.child).as_mut() {
+            let _ = child.kill();
         }
     }
 }
@@ -252,7 +283,7 @@ impl CompilerSession {
         };
 
         Ok(Self {
-            child: ChildGuard { child: Some(child) },
+            child: ChildGuard::new(child),
             exchange: Exchange::new(BufReader::new(stdout), stdin, log_path.to_path_buf()),
         })
     }
@@ -260,6 +291,13 @@ impl CompilerSession {
     /// Sends one request and waits for its reply.
     pub fn call<M: RunnerMethod>(&mut self, params: &M::Params) -> Result<M::Result, RunnerError> {
         self.exchange.call::<M>(params)
+    }
+
+    /// A handle that kills this session's runner from another thread.
+    pub fn kill_handle(&self) -> SessionKillHandle {
+        SessionKillHandle {
+            child: self.child.child.clone(),
+        }
     }
 
     /// Closes the runner's stdin, which makes it exit, and waits for it.
@@ -285,7 +323,7 @@ mod tests {
     use kbox_core::compiler::{CompilerTarget, DiagnosticSeverity, compile_js};
     use std::collections::BTreeMap;
     use std::sync::{Arc, Mutex};
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     type TestExchange<'a> = Exchange<&'a [u8], RecordingWriter>;
 
@@ -571,6 +609,33 @@ mod tests {
             other => panic!("expected Exited, got {other}"),
         }
         let _ = session.close();
+    }
+
+    #[test]
+    fn kill_handle_ends_a_pending_call_with_exited() {
+        let (_dir, log) = log_with("runner died\n");
+        let mut child = Command::new("sleep")
+            .arg("60")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("spawn sleep");
+        let stdin = child.stdin.take().expect("stdin");
+        let stdout = child.stdout.take().expect("stdout");
+        let mut session = CompilerSession {
+            child: ChildGuard::new(child),
+            exchange: Exchange::new(BufReader::new(stdout), stdin, log),
+        };
+        let handle = session.kill_handle();
+        let killer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            handle.kill();
+        });
+
+        let error = session.call::<Compile>(&params()).expect_err("killed");
+        killer.join().expect("killer thread");
+
+        assert!(matches!(error, RunnerError::Exited { .. }), "{error}");
     }
 
     #[test]
