@@ -8,7 +8,7 @@ use gpui_kit::{AssetSource, Result, SharedString};
 
 // Catalog icons outside GPUI Kit's default bundle. An icon missing here
 // renders blank, so add every non-default `gpui_kit::assets::IconName` used.
-icon_assets!(ExtraIcons, [RotateCcw]);
+icon_assets!(ExtraIcons, [Download, RotateCcw]);
 
 /// Pass to `application().with_assets` so every icon kbox draws loads.
 #[derive(Clone, Copy, Debug, Default)]
@@ -38,7 +38,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn loads_extra_and_default_icons() {
-        for icon in [IconName::RotateCcw, IconName::Play] {
+        for icon in [IconName::Download, IconName::RotateCcw, IconName::Play] {
             let path = icon.path();
             let data = Assets.load(&path).expect("load icon");
             assert!(

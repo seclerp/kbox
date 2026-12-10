@@ -4,15 +4,18 @@ use crate::AppState;
 use crate::args_editor::ArgsEditor;
 use crate::commands::{CommandDispatcher, CompileCommand};
 use crate::compiler_args::{parse_args, stage_label};
+use crate::compiler_selector::CompilerSelector;
 use crate::log_panel::LogPanel;
+use crate::model::compiler_catalog::CompilerCatalogEvent;
 use crate::outputs_panel::OutputsPanel;
 use crate::source_editor::SourceEditorPanel;
 use crate::status_line::StatusLine;
 use gpui_kit::base::v_flex;
 use gpui_kit::component::{
-    Icon, IconName, TitleBar,
+    Icon, IconName, TitleBar, WindowExt as _,
     button::{Button, ButtonVariants},
     dock::{ClosePanel, DockArea, DockLayout, DockPlacement, DockSkin, ToggleZoom, panel_handle},
+    notification::Notification,
     popover::Popover,
 };
 use gpui_kit::*;
@@ -44,10 +47,12 @@ pub struct Workspace {
     /// Per-stage compiler args editors, keyed by pipeline stage. The editor
     /// text is the session's args: it survives popup reopen, discarded on exit.
     args_editors: BTreeMap<Compiler, Entity<ArgsEditor>>,
+    compiler_selector: Entity<CompilerSelector>,
     status_line: Entity<StatusLine>,
     /// The dock skin draws tab close buttons only while this handle lives and
     /// [`DockSkin::set_close_button_visible`] was called on it.
     _skin: Rc<DockSkin>,
+    _catalog_errors: Subscription,
 }
 
 impl Workspace {
@@ -68,6 +73,22 @@ impl Workspace {
             .iter()
             .map(|stage| (*stage, cx.new(|cx| ArgsEditor::new(window, cx))))
             .collect();
+        let compiler_selector = cx.new(|cx| CompilerSelector::new(window, cx));
+
+        // The catalog has no window; this view owns one and shows its errors as toasts.
+        let catalog = AppState::global(cx).catalog.clone();
+        let catalog_errors = cx.subscribe_in(
+            &catalog,
+            window,
+            |_, _, event: &CompilerCatalogEvent, window, cx| {
+                if let CompilerCatalogEvent::Error { title, message } = event {
+                    window.push_notification(
+                        Notification::error(message.clone()).title(title.clone()),
+                        cx,
+                    );
+                }
+            },
+        );
 
         let log = panel_handle(cx.new(|cx| LogPanel::new(window, cx)));
         let center_layout =
@@ -111,8 +132,10 @@ impl Workspace {
             dock_area,
             source,
             args_editors,
+            compiler_selector,
             status_line,
             _skin: skin,
+            _catalog_errors: catalog_errors,
         }
     }
 
@@ -133,6 +156,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap_3()
+                    .child(self.compiler_selector.clone())
                     .child(self.compile_button())
                     .child(self.compiler_args_button(cx)),
             )

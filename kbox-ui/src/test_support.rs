@@ -27,6 +27,21 @@ impl ReleaseSource for OfflineReleases {
     }
 }
 
+/// A release source that lists fixed releases but cannot download them.
+struct ListedReleases(Vec<RemoteRelease>);
+
+impl ReleaseSource for ListedReleases {
+    fn list_releases(&self) -> Result<Vec<RemoteRelease>, CompilersError> {
+        Ok(self.0.clone())
+    }
+
+    fn open(&self, url: &str) -> Result<(Box<dyn Read + Send>, Option<u64>), CompilersError> {
+        Err(CompilersError::network(format!(
+            "listed test source: {url}"
+        )))
+    }
+}
+
 /// Initializes [`AppState`] offline, with a temporary compiler store and no saved selection.
 pub(crate) fn init_app_state(kotlinc_sources: Option<PathBuf>, cx: &mut App) {
     let root = tempfile::tempdir().expect("temp store").keep();
@@ -40,6 +55,15 @@ pub(crate) fn init_app_state_in(
     cx: &mut App,
 ) {
     init_app_state_with_source(kotlinc_sources, Arc::new(OfflineReleases), store_root, cx);
+}
+
+/// Like [`init_app_state_in`], with GitHub listing `releases`; downloading them fails.
+pub(crate) fn init_app_state_with_releases(
+    releases: Vec<RemoteRelease>,
+    store_root: PathBuf,
+    cx: &mut App,
+) {
+    init_app_state_with_source(None, Arc::new(ListedReleases(releases)), store_root, cx);
 }
 
 fn init_app_state_with_source(

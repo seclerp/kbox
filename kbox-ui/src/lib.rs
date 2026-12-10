@@ -5,6 +5,7 @@ mod args_editor;
 mod assets;
 mod commands;
 mod compiler_args;
+mod compiler_selector;
 mod file_view;
 mod log_panel;
 mod model;
