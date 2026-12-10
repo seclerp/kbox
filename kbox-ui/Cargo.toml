@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 kbox-session-runner-client.workspace = true
 kbox-core.workspace = true
+kbox-compilers.workspace = true
 gpui-kit.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true

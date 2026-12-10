@@ -1,4 +1,5 @@
 mod compiler;
+pub mod compiler_catalog;
 mod document;
 mod fs;
 pub mod log;

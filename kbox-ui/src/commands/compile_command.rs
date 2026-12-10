@@ -137,6 +137,7 @@ mod tests {
     use crate::AppState;
     use crate::commands::Command;
     use crate::model::log::{LogEntry, LogEvent, LogLevel};
+    use crate::test_support::init_app_state;
     use gpui_kit::TestAppContext;
     use std::cell::RefCell;
     use std::collections::BTreeMap;
@@ -148,7 +149,7 @@ mod tests {
         kotlinc_sources: Option<PathBuf>,
     ) -> (Result<(), anyhow::Error>, Vec<LogEntry>) {
         cx.update(|cx| {
-            AppState::init(kotlinc_sources, cx);
+            init_app_state(kotlinc_sources, cx);
         });
 
         let logs = cx.read(|cx| AppState::global(cx).logs.clone());

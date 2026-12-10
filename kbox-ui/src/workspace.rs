@@ -228,7 +228,7 @@ mod tests {
         let _guard = SNIPPET_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         cx.update(|cx| {
             crate::init(cx);
-            crate::AppState::init(None, cx);
+            crate::test_support::init_app_state(None, cx);
         });
         let opening = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
@@ -254,7 +254,7 @@ mod tests {
 
         cx.update(|cx| {
             crate::init(cx);
-            crate::AppState::init(None, cx);
+            crate::test_support::init_app_state(None, cx);
         });
         let opening = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
@@ -283,7 +283,7 @@ mod tests {
 
         cx.update(|cx| {
             crate::init(cx);
-            crate::AppState::init(None, cx);
+            crate::test_support::init_app_state(None, cx);
         });
         let opening = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {

@@ -4238,6 +4238,7 @@ dependencies = [
  "async-trait",
  "futures",
  "gpui-kit",
+ "kbox-compilers",
  "kbox-core",
  "kbox-session-runner-client",
  "log",

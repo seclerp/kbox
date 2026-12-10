@@ -102,7 +102,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn provider_sees_args_populated_after_construction(cx: &mut TestAppContext) {
-        let compiler = cx.update(|cx| cx.new(|cx| CompilerModel::new(None, cx)));
+        let compiler = cx.update(|cx| cx.new(|_| CompilerModel::new(false)));
         let provider = ArgsCompletionProvider::new(compiler.clone());
 
         cx.update(|cx| {

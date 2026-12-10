@@ -1,38 +1,34 @@
 use gpui_kit::{AppContext as _, AsyncApp, Context, Task, WeakEntity};
+use kbox_core::CompilerId;
 use kbox_core::CompilerTarget;
 use kbox_core::compiler_args::CompilerArg;
 use kbox_core::compiler_env::CompilerEnvironment;
+use kbox_core::save_selected_compiler;
 use kbox_session_runner_client::args_reader::read_compiler_args;
 use std::path::PathBuf;
 
-/// The single compiler entity of the UI: the resolved compiler environment and its CLI flags.
+const NO_COMPILER_MESSAGE: &str = "No Kotlin compiler is selected. Pick or download one from the compiler selector in the toolbar.";
+
+/// The single compiler entity of the UI: the selected compiler, its resolved environment and its CLI flags.
 pub struct CompilerModel {
+    persist_selection: bool,
+    selected: Option<CompilerId>,
+    label: Option<String>,
     environment: Result<CompilerEnvironment, String>,
     args: Vec<CompilerArg>,
     _args_task: Task<()>,
 }
 
 impl CompilerModel {
-    pub fn new(kotlinc_sources: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
-        let environment = match kotlinc_sources {
-            Some(sources) => {
-                CompilerEnvironment::from_sources(sources).map_err(|error| format!("{error:#}"))
-            }
-            None => Err(
-                "Kotlin compiler sources path is not configured (set --kotlinc-sources or KOTLINC_SOURCES)"
-                    .to_string(),
-            ),
-        };
-
-        let args_task = match &environment {
-            Ok(env) => Self::load_args(env.jar_files().to_vec(), cx),
-            Err(_) => Task::ready(()),
-        };
-
+    /// `persist_selection` controls whether manual selections are written to the selection file.
+    pub fn new(persist_selection: bool) -> Self {
         Self {
-            environment,
+            persist_selection,
+            selected: None,
+            label: None,
+            environment: Err(NO_COMPILER_MESSAGE.to_string()),
             args: Vec::new(),
-            _args_task: args_task,
+            _args_task: Task::ready(()),
         }
     }
 
@@ -63,6 +59,44 @@ impl CompilerModel {
         &self.args
     }
 
+    pub fn selected(&self) -> Option<&CompilerId> {
+        self.selected.as_ref()
+    }
+
+    /// Description of the selected compiler for the compile log, e.g. `Kotlin 2.2.0 (release:2.2.0)`.
+    pub fn active_label(&self) -> Option<String> {
+        self.label.clone()
+    }
+
+    /// Makes `id` the active compiler without persisting it. Used for the startup pick.
+    pub fn activate(
+        &mut self,
+        id: CompilerId,
+        label: String,
+        environment: CompilerEnvironment,
+        cx: &mut Context<Self>,
+    ) {
+        self.selected = Some(id);
+        self.label = Some(label);
+        self.set_environment(environment, cx);
+    }
+
+    /// Makes `id` the active compiler and remembers it for the next start.
+    pub fn select(
+        &mut self,
+        id: CompilerId,
+        label: String,
+        environment: CompilerEnvironment,
+        cx: &mut Context<Self>,
+    ) {
+        if self.persist_selection
+            && let Err(error) = save_selected_compiler(&id)
+        {
+            log::warn!("failed to save selected compiler: {error}");
+        }
+        self.activate(id, label, environment, cx);
+    }
+
     /// Replaces the environment, clears the args and reloads them in the background.
     pub fn set_environment(&mut self, environment: CompilerEnvironment, cx: &mut Context<Self>) {
         self.args.clear();
@@ -85,7 +119,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn missing_sources_path_exposes_no_environment_and_no_args(cx: &mut TestAppContext) {
-        let model = cx.update(|cx| cx.new(|cx| CompilerModel::new(None, cx)));
+        let model = cx.update(|cx| cx.new(|_| CompilerModel::new(false)));
         cx.run_until_parked();
 
         model.read_with(cx, |model, _| {
@@ -116,7 +150,7 @@ mod tests {
             description: String::new(),
             is_obsolete: false,
         };
-        let model = cx.update(|cx| cx.new(|cx| CompilerModel::new(None, cx)));
+        let model = cx.update(|cx| cx.new(|_| CompilerModel::new(false)));
 
         model.update(cx, |model, cx| {
             model.set_args_for_test(vec![stale], cx);
@@ -134,15 +168,62 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn invalid_sources_path_exposes_error_and_no_args(cx: &mut TestAppContext) {
-        let missing = PathBuf::from("/nonexistent/kbox-test-kotlin-sources");
-        let model = cx.update(|cx| cx.new(|cx| CompilerModel::new(Some(missing), cx)));
+    fn select_sets_selected_compiler_and_reloads_args(cx: &mut TestAppContext) {
+        let dist = fake_dist();
+        let environment =
+            CompilerEnvironment::from_sources(dist.path().to_path_buf()).expect("fake dist");
+        let model = cx.update(|cx| cx.new(|_| CompilerModel::new(false)));
+
+        model.update(cx, |model, cx| {
+            model.select(
+                CompilerId::Local,
+                "local Kotlin sources".to_string(),
+                environment,
+                cx,
+            )
+        });
         cx.run_until_parked();
 
         model.read_with(cx, |model, _| {
-            let message = model.environment().expect_err("path is invalid");
-            assert!(message.contains("does not exist or is not a directory"));
-            assert!(model.args().is_empty());
+            assert_eq!(model.selected(), Some(&CompilerId::Local));
+            assert!(model.environment().is_ok());
+            assert_eq!(model.args().len(), 14);
         });
+    }
+
+    /// The only test that sets `KBOX_SELECTED_COMPILER_FILE`; nothing else in the crate reads it.
+    #[gpui_kit::test]
+    fn select_persists_the_selection_but_activate_does_not(cx: &mut TestAppContext) {
+        let dist = fake_dist();
+        let environment =
+            || CompilerEnvironment::from_sources(dist.path().to_path_buf()).expect("fake dist");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("selected-compiler");
+        unsafe {
+            std::env::set_var(kbox_core::env::KBOX_SELECTED_COMPILER_FILE, &file);
+        }
+        let persisting = cx.update(|cx| cx.new(|_| CompilerModel::new(true)));
+        let transient = cx.update(|cx| cx.new(|_| CompilerModel::new(false)));
+
+        persisting.update(cx, |model, cx| {
+            model.activate(CompilerId::Local, "local".to_string(), environment(), cx)
+        });
+        let saved_after_activate = file.exists();
+        transient.update(cx, |model, cx| {
+            model.select(CompilerId::Local, "local".to_string(), environment(), cx)
+        });
+        let saved_without_persistence = file.exists();
+        persisting.update(cx, |model, cx| {
+            model.select(CompilerId::Local, "local".to_string(), environment(), cx)
+        });
+        let saved = std::fs::read_to_string(&file);
+        unsafe {
+            std::env::remove_var(kbox_core::env::KBOX_SELECTED_COMPILER_FILE);
+        }
+        cx.run_until_parked();
+
+        assert!(!saved_after_activate, "the startup pick is not persisted");
+        assert!(!saved_without_persistence, "persistence is off");
+        assert_eq!(saved.expect("selection saved"), "local");
     }
 }
