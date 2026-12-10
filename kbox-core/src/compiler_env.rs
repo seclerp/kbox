@@ -7,6 +7,7 @@ use anyhow::{Error, anyhow};
 pub struct CompilerEnvironment {
     jar_files: Vec<PathBuf>,
     js_stdlib_file: PathBuf,
+    build_version: Option<String>,
 }
 
 impl CompilerEnvironment {
@@ -15,6 +16,7 @@ impl CompilerEnvironment {
         Self {
             jar_files,
             js_stdlib_file,
+            build_version: None,
         }
     }
 
@@ -24,6 +26,10 @@ impl CompilerEnvironment {
 
     pub fn js_stdlib_file(&self) -> &PathBuf {
         &self.js_stdlib_file
+    }
+
+    pub fn build_version(&self) -> Option<&str> {
+        self.build_version.as_deref()
     }
 
     pub fn from_sources(sources: PathBuf) -> Result<Self, Error> {
@@ -42,14 +48,45 @@ impl CompilerEnvironment {
             ));
         }
 
-        let lib = Self::resolve_lib(&dist)?;
-        let js_stdlib_file = Self::resolve_js_stdlib_file(&dist)?;
+        Self::from_dist(dist)
+    }
+
+    /// Resolves a compiler distribution root, such as `<sources>/dist` or an unpacked release.
+    ///
+    /// The root may contain `kotlinc/lib` or `lib` with the compiler jars and the Kotlin/JS stdlib.
+    pub fn from_dist(root: PathBuf) -> Result<Self, Error> {
+        if !root.is_dir() {
+            return Err(anyhow!(
+                "Invalid dist directory: {} does not exist or is not a directory",
+                root.display()
+            ));
+        }
+
+        let lib = Self::resolve_lib(&root)?;
+        let js_stdlib_file = Self::resolve_js_stdlib_file(&root)?;
         let jar_files = Self::resolve_jar_files(&lib)?;
+        let build_version = Self::resolve_build_version(&root);
 
         Ok(CompilerEnvironment {
             jar_files,
             js_stdlib_file,
+            build_version,
         })
+    }
+
+    fn resolve_build_version(dist: &Path) -> Option<String> {
+        let probing_paths = [dist.join("kotlinc/build.txt"), dist.join("build.txt")];
+        for path in probing_paths {
+            if path.is_file()
+                && let Ok(text) = fs::read_to_string(&path)
+            {
+                let version = text.lines().next().unwrap_or_default().trim();
+                if !version.is_empty() {
+                    return Some(version.to_string());
+                }
+            }
+        }
+        None
     }
 
     fn resolve_lib(dist: &Path) -> Result<PathBuf, Error> {
@@ -148,6 +185,57 @@ mod tests {
 
         assert_eq!(env.jar_files(), &[jar]);
         assert_eq!(env.js_stdlib_file(), &stdlib);
+    }
+
+    #[test]
+    fn from_dist_resolves_unpacked_release_layout_and_build_version() {
+        let dir = tempdir().expect("tempdir");
+        let root = dir.path().join("kotlinc-release");
+        let lib = root.join("kotlinc/lib");
+        fs::create_dir_all(&lib).expect("create lib");
+
+        let jar = lib.join("kotlin-compiler.jar");
+        let stdlib = lib.join("kotlin-stdlib.klib");
+        fs::write(&jar, "").expect("write jar");
+        fs::write(&stdlib, "").expect("write stdlib");
+        fs::write(root.join("kotlinc/build.txt"), "2.2.20\n").expect("write build.txt");
+
+        let env = CompilerEnvironment::from_dist(root).expect("should resolve release layout");
+
+        assert_eq!(env.jar_files(), &[jar]);
+        assert_eq!(env.js_stdlib_file(), &stdlib);
+        assert_eq!(env.build_version(), Some("2.2.20"));
+    }
+
+    #[test]
+    fn build_version_is_none_without_build_txt() {
+        let dir = tempdir().expect("tempdir");
+        let lib = dir.path().join("dist/lib");
+        fs::create_dir_all(&lib).expect("create lib");
+        fs::write(lib.join("kotlin-compiler.jar"), "").expect("write jar");
+        fs::write(lib.join("kotlin-stdlib.klib"), "").expect("write stdlib");
+
+        let env = CompilerEnvironment::from_sources(dir.path().to_path_buf())
+            .expect("should resolve dist/lib layout");
+
+        assert_eq!(env.build_version(), None);
+    }
+
+    #[test]
+    fn from_dist_reports_missing_root_directory() {
+        let dir = tempdir().expect("tempdir");
+        let missing = dir.path().join("missing");
+
+        let error = CompilerEnvironment::from_dist(missing.clone())
+            .expect_err("missing root must be rejected");
+
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "Invalid dist directory: {} does not exist or is not a directory",
+                missing.display()
+            )
+        );
     }
 
     #[test]
