@@ -33,10 +33,18 @@ pub fn compile_js(
     custom_args: &BTreeMap<JsCompiler, Vec<String>>,
 ) -> Result<PipelineResponse, Error> {
     let sources_dir = &output_folder.join("sources");
-    let klib_dir = &output_folder.join("build/klib");
+    let klib_dir = output_folder.join("build/klib");
     let js_dir = &output_folder.join("build/js");
 
-    prepare_dirs(&[output_folder, sources_dir, klib_dir, js_dir])?;
+    prepare_dirs(&[output_folder, sources_dir, &klib_dir, js_dir])?;
+
+    #[cfg(unix)]
+    let klib_dir = klib_dir.canonicalize().map_err(|error| {
+        anyhow!(
+            "Can't canonicalize KLIB output directory '{}': {error}",
+            klib_dir.display()
+        )
+    })?;
 
     let program = parse_program(&mut input_code.as_bytes())?;
     let input_files_by_modules = save_program_files(sources_dir, &program)?;
@@ -69,7 +77,7 @@ pub fn compile_js(
             &module.name,
             module_deps_files.as_slice(),
             module_source_files.as_slice(),
-            klib_dir,
+            &klib_dir,
             custom_stage_args_for(custom_args, &JsCompiler::JsPhase1),
         )?;
 
@@ -249,6 +257,18 @@ mod tests {
         )
     }
 
+    fn expected_klib_dir(output_folder: &Path) -> PathBuf {
+        let klib_dir = output_folder.join("build/klib");
+        #[cfg(unix)]
+        {
+            klib_dir.canonicalize().expect("canonical klib directory")
+        }
+        #[cfg(not(unix))]
+        {
+            klib_dir
+        }
+    }
+
     #[test]
     fn test_pipeline_runs_js_stage_after_successful_klib() {
         let dir = tempdir().expect("tempdir");
@@ -269,7 +289,7 @@ mod tests {
         assert!(response.js.is_some());
 
         let main_kt = out.join("sources/main/main.kt");
-        let klib_dir = out.join("build/klib");
+        let klib_dir = expected_klib_dir(out);
         let main_klib_file = klib_dir.join("main.klib");
         let js_dir = out.join("build/js");
         let expected_phase2_libraries = env.js_stdlib_file().to_string_lossy().to_string();
@@ -310,6 +330,41 @@ mod tests {
         assert_eq!(fs::read_to_string(&main_kt).unwrap(), "fun main() {}");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn test_pipeline_uses_canonical_klib_paths_through_symlinked_parent() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempdir().expect("tempdir");
+        let alias_root = dir.path().join("alias");
+        symlink(dir.path(), &alias_root).expect("symlink output parent");
+        let out = alias_root.join("output");
+        let env = test_compiler_env();
+        let mut executor = FakeExecutor::new(&[0, 0]);
+
+        compile_js(
+            &mut executor,
+            &env,
+            "fun main() {}".to_string(),
+            &out,
+            &BTreeMap::new(),
+        )
+        .expect("pipeline should succeed");
+
+        let canonical_klib_dir = fs::canonicalize(dir.path().join("output/build/klib"))
+            .expect("canonical klib directory");
+        let requests = executor.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(
+            requests[0].args[5],
+            canonical_klib_dir.to_string_lossy().to_string()
+        );
+        assert_eq!(
+            requests[1].args[1],
+            format!("-Xinclude={}/main.klib", canonical_klib_dir.display())
+        );
+    }
+
     #[test]
     fn test_pipeline_passes_per_stage_custom_args() {
         let dir = tempdir().expect("tempdir");
@@ -332,7 +387,7 @@ mod tests {
         assert_eq!(response.klib[0].1.exit_code, 0);
 
         let main_kt = out.join("sources/main/main.kt");
-        let klib_dir = out.join("build/klib");
+        let klib_dir = expected_klib_dir(out);
         let main_klib_file = klib_dir.join("main.klib");
         let js_dir = out.join("build/js");
         let expected_phase2_libraries = env.js_stdlib_file().to_string_lossy().to_string();
@@ -383,7 +438,7 @@ mod tests {
 
         let a_kt = out.join("sources/main/a.kt");
         let b_kt = out.join("sources/main/b.kt");
-        let klib_dir = out.join("build/klib");
+        let klib_dir = expected_klib_dir(out);
 
         let requests = executor.requests.lock().unwrap();
         assert_eq!(requests.len(), 2);
@@ -436,7 +491,7 @@ fun main() { println(answer) }
             split,
             vec![
                 env.js_stdlib_file().clone(),
-                out.join("build/klib/utils.klib")
+                expected_klib_dir(out).join("utils.klib")
             ]
         );
     }
@@ -478,7 +533,7 @@ fun main() { println(answer) }
             libraries_of(1),
             vec![
                 env.js_stdlib_file().clone(),
-                out.join("build/klib/utils.klib")
+                expected_klib_dir(out).join("utils.klib")
             ]
         );
     }
