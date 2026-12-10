@@ -15,6 +15,9 @@ pub use compiler::{CompileRequest, CompileResponse, CompilerExecutor, PipelineRe
 pub use diagnostics::{CompilerDiagnostic, DiagnosticLocation, DiagnosticSeverity};
 pub use env::CompilerEnvironment;
 pub use js::{JsCompiler, compile_js, js_pipeline};
-pub use persistence::{load_selected_compiler_version, save_selected_compiler_version};
+pub use persistence::{
+    load_selected_compiler_target, load_selected_compiler_version, save_selected_compiler_target,
+    save_selected_compiler_version,
+};
 pub use target::CompilerTarget;
 pub use version::{CompilerId, KotlinVersion};

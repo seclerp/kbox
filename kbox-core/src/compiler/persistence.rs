@@ -1,8 +1,8 @@
 use std::fs;
 use std::io;
 
-use crate::compiler::CompilerId;
-use crate::paths::selected_compiler_version_file_path;
+use crate::compiler::{CompilerId, CompilerTarget};
+use crate::paths::{selected_compiler_target_file_path, selected_compiler_version_file_path};
 
 /// Loads the last compiler version selected by the user from disk.
 ///
@@ -27,6 +27,28 @@ pub fn save_selected_compiler_version(version: &CompilerId) -> io::Result<()> {
     fs::write(path, version.to_string())
 }
 
+/// Loads the last compiler target selected by the user from disk.
+///
+/// Returns `Ok(None)` if the selection target file does not exist or holds an unknown target.
+pub fn load_selected_compiler_target() -> io::Result<Option<CompilerTarget>> {
+    let path = selected_compiler_target_file_path();
+    if !path.exists() {
+        return Ok(None);
+    }
+    let text = fs::read_to_string(path)?;
+    Ok(text.trim().parse().ok())
+}
+
+/// Saves the given compiler target to the selection target file on disk.
+///
+/// Ensures all parent directories exist before writing.
+pub fn save_selected_compiler_target(target: &CompilerTarget) -> io::Result<()> {
+    let path = selected_compiler_target_file_path();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, target.to_string())
+}
 
 #[cfg(test)]
 mod tests {

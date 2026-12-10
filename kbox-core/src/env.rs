@@ -21,3 +21,6 @@ pub const KBOX_COMPILERS_DIR: &str = "KBOX_COMPILERS_DIR";
 
 /// Path to the file containing the last selected compiler version.
 pub const KBOX_SELECTED_COMPILER_VERSION_FILE: &str = "KBOX_SELECTED_COMPILER_VERSION_FILE";
+
+/// Path to the file containing the last selected compiler target.
+pub const KBOX_SELECTED_COMPILER_TARGET_FILE: &str = "KBOX_SELECTED_COMPILER_TARGET_FILE";

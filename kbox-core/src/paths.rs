@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use crate::env::{
-    KBOX_COMPILERS_DIR, KBOX_SELECTED_COMPILER_VERSION_FILE, KBOX_SESSION_RUNNER_LOG,
-    KBOX_SNIPPET_FILE,
+    KBOX_COMPILERS_DIR, KBOX_SELECTED_COMPILER_TARGET_FILE, KBOX_SELECTED_COMPILER_VERSION_FILE,
+    KBOX_SESSION_RUNNER_LOG, KBOX_SNIPPET_FILE,
 };
 
 /// Returns the base directory for kbox data (cache, logs, etc.).
@@ -103,3 +103,17 @@ pub fn selected_compiler_version_file_path() -> PathBuf {
     kbox_data_dir().join("selected-compiler")
 }
 
+/// Returns the path to the file storing the last selected compiler target.
+///
+/// Hierarchy:
+/// 1. `KBOX_SELECTED_COMPILER_TARGET_FILE` environment variable (if set and non-empty)
+/// 2. `<kbox_data_dir>/selected-target`
+pub fn selected_compiler_target_file_path() -> PathBuf {
+    if let Ok(path) = std::env::var(KBOX_SELECTED_COMPILER_TARGET_FILE)
+        && !path.trim().is_empty()
+    {
+        return PathBuf::from(path);
+    }
+
+    kbox_data_dir().join("selected-target")
+}
