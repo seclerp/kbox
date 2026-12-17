@@ -132,6 +132,8 @@ impl Workspace {
 
         dock_area.update(cx, |area, cx| {
             area.set_center(center_layout, window, cx);
+            // Closing the last file tab empties the center instead of pinning it.
+            area.set_center_emptiable(true, window, cx);
             area.add_panel_view(outputs, DockPlacement::Left, Some(px(256.)), window, cx);
             area.add_panel_view(log, DockPlacement::Bottom, Some(px(256.)), window, cx);
             area.add_panel_view(run, DockPlacement::Bottom, None, window, cx);

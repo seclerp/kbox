@@ -14,10 +14,8 @@ debug = 2
 
 [profile.dev.package]
 # Optimize heavy UI and text-layout engines
-gpui-pre = { opt-level = 3 }
-gpui-pre-platform = { opt-level = 3 }
-gpui-pre-sum-tree = { opt-level = 3 }
-rustybuzz = { opt-level = 3 }
+gpui = { opt-level = 3 }
+gpui_sum_tree = { opt-level = 3 }
 taffy = { opt-level = 3 }
 ttf-parser = { opt-level = 3 }
 tree-sitter = { opt-level = 3 }
