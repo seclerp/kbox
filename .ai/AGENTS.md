@@ -49,6 +49,17 @@ App icons — from the repo root (`icons/build-icons.sh` regenerates `icons/app/
 ./icons/build-icons.sh
 ```
 
+Real-compiler e2e tests are skipped unless `KOTLINC_SOURCES` points at a Kotlin checkout with a
+built `dist/`. They need the installed session runner (and `node`/`java` for the run tests):
+
+```
+(cd kbox-session-runner && ./gradlew installDist)
+KOTLINC_SOURCES=/path/to/kotlin cargo test --workspace
+```
+
+Fresh git worktrees: run `git submodule update --init` before building. A worktree without its own
+runner build can set `KBOX_SESSION_RUNNER_BIN` to another checkout's
+`kbox-session-runner/build/install/kbox-session-runner/bin/kbox-session-runner`.
 
 ## Enforced workflow rules
 
@@ -75,7 +86,7 @@ These are hard requirements, not suggestions. CI enforces all of them — don't 
 
 ## Commit guidelines
 
-One-line Conventional Commits, matching the existing history (no bodies, no trailers):
+One-line Conventional Commits, matching the existing history (no trailers):
 
 ```
 type(scope): Summary
@@ -85,6 +96,8 @@ type(scope): Summary
 - Scope = target crate or area: `ui`, `core`, `desktop`, `session-runner-client`, `session-runner`, `ci`,
   `readme`… omit for repo-wide changes.
 - Capitalized imperative subject, no trailing period. A body only when unavoidable.
+- Issues: a commit that closes an issue keeps the ID out of the subject and gets the one-line body
+  `Fixes #ID`. A commit that only references an issue ends its subject with `(#ID)`.
 - **Never add trailers** (no `Co-Authored-By` or similar).
 - gpui-kit changes: commit and push *inside the submodule* (branch `kbox`) first, then a separate
   pointer-bump commit here. Never remove `exclude = ["third_party"]` from the root `Cargo.toml`.
@@ -141,6 +154,25 @@ format close to the commit one (`[]` parts are optional):
   in `kbox-ui/src/workspace.rs`).
 - Test gotchas: `#[test]` is shadowed by the `gpui_kit` glob import — alias it on import;
   cross-entity `Context::subscribe` never delivers in tests.
+- Start child processes with `kbox_core::process::command` (hides the console window on Windows)
+  and find Java with `kbox_core::process::java_path`. Never copy `CREATE_NO_WINDOW` or a Java
+  lookup elsewhere.
+
+## Compile and run design
+
+- One branch per side: `kbox_core::compile` is the only place that picks a target's compile steps,
+  `kbox-ui`'s `runner::run` the only place that picks how output runs. Don't add target `match`es
+  elsewhere.
+- Compilation returns typed outputs only (`KlibOutput`, `JsOutput`, `JvmOutput` in a
+  `CompilationResult`) and never knows how they run. The run side resolves what running needs,
+  e.g. the JVM stdlib.
+- A step that exits 0 but leaves its declared output missing is a compile error. The run side never
+  re-checks artifacts.
+- Each target file (`js.rs`, `wasm.rs`, `jvm.rs`) owns its steps and output types. Share only
+  target-agnostic steps (`parse_program`, `save_program`, `compile_modules`). Some JS/Wasm
+  duplication is fine: it lets the targets diverge.
+- No shared structs or traits across flows that differ (klibs vs jars). Prefer plain functions
+  over config structs and traits.
 
 ## How this file is wired
 
