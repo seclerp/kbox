@@ -3,6 +3,7 @@ pub mod env;
 pub mod fs;
 pub mod paths;
 mod preprocessor;
+pub mod process;
 pub mod program;
 pub mod snippet;
 

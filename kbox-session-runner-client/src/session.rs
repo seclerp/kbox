@@ -5,25 +5,21 @@
 //! by the pipe while the JVM boots. [`CompilerSession::close`] drops stdin, which makes the
 //! runner exit, and waits for it. Dropping the session instead kills the runner.
 
-use crate::java::{MIN_RUNNER_JAVA_MAJOR, runner_java_path, too_old_java};
+use crate::java::{MIN_RUNNER_JAVA_MAJOR, too_old_java};
 use crate::process::{read_log_tail, resolve_binary};
 use crate::wire::{Compile, CompileParams, ReplyEnvelope, RequestEnvelope, RunnerMethod};
 use kbox_core::CompilerEnvironment;
 use kbox_core::compiler::{CompileRequest, CompilerExecutionResponse, CompilerExecutor};
 use kbox_core::paths;
+use kbox_core::process::{command, java_path};
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// Longest quote of an offending reply line in a [`RunnerError::Protocol`] reason.
 const MAX_QUOTED_CHARS: usize = 200;
-
-/// The Win32 `CREATE_NO_WINDOW` process-creation flag: the child runs with a hidden
-/// console instead of flashing a terminal window next to the GUI.
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Why a runner call failed.
 #[derive(Debug)]
@@ -270,7 +266,7 @@ impl CompilerSession {
 
     fn start_with_log(env: &CompilerEnvironment, log_path: &Path) -> Result<Self, RunnerError> {
         let binary = resolve_binary().map_err(RunnerError::Spawn)?;
-        if let Some(runtime) = too_old_java(&runner_java_path()) {
+        if let Some(runtime) = too_old_java(&java_path()) {
             return Err(RunnerError::UnsupportedJava {
                 java: runtime.path,
                 version: runtime.version,
@@ -289,23 +285,16 @@ impl CompilerSession {
             .open(log_path)
             .map_err(RunnerError::Spawn)?;
 
-        let mut command = Command::new(binary);
-        command
+        // The runner is a `.bat` on Windows (cmd.exe, then the JVM): `command` keeps it from
+        // flashing a console window on every compile.
+        let mut child = command(binary)
             .arg("--compiler-classpath")
             .arg(classpath)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::from(log_file));
-        // A GUI-subsystem kbox gives every console-subsystem child its own console
-        // window; the runner is a `.bat` (cmd.exe, then the JVM), which must not
-        // flash one on every compile.
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt as _;
-
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
-        let mut child = command.spawn().map_err(RunnerError::Spawn)?;
+            .stderr(Stdio::from(log_file))
+            .spawn()
+            .map_err(RunnerError::Spawn)?;
 
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
@@ -358,6 +347,7 @@ mod tests {
     use crate::wire::WireSeverity;
     use kbox_core::compiler::{CompilerTarget, DiagnosticSeverity, compile_js};
     use std::collections::BTreeMap;
+    use std::process::Command;
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
