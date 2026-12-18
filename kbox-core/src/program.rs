@@ -1,10 +1,10 @@
+use crate::fs::{canonicalize, create_directory, prepare_dirs};
 use crate::preprocessor::{PreProcessedProgram, ProcessedItem, preprocess_code};
 use anyhow::{Error, anyhow};
 use petgraph::algo::toposort;
 use petgraph::graph::{DiGraph, NodeIndex};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::BufRead;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -90,12 +90,10 @@ impl KotlinModule {
     }
 }
 
-/// Parses the input source code and produces a Kotlin program model.
-pub fn parse_program(buffer: &mut impl BufRead) -> Result<KotlinProgram, Error> {
+/// Parses the snippet and produces a Kotlin program model.
+pub fn parse_program(snippet: &str) -> Result<KotlinProgram, Error> {
     let mut program = KotlinProgram::new();
-    let mut file_contents = String::new();
-    buffer.read_to_string(&mut file_contents)?;
-    let preprocessed = preprocess_code(&file_contents)?;
+    let preprocessed = preprocess_code(snippet)?;
     validate_preprocess_items(&preprocessed)?;
 
     let mut current_module_name: String = "main".into();
@@ -295,10 +293,74 @@ fn dependency_graph(program: &KotlinProgram) -> Result<DiGraph<ModuleId, ()>, Er
     Ok(graph)
 }
 
+/// A parsed program whose sources are written under its run directory.
+pub struct SavedProgram {
+    program: KotlinProgram,
+    /// The canonical run directory.
+    root: PathBuf,
+    /// Each module's source files: `<root>/sources/<module>/<file>`.
+    sources: HashMap<String, Vec<PathBuf>>,
+}
+
+/// Writes `program`'s sources to `<out_dir>/sources/<module>/<file>`.
+///
+/// `out_dir` is created when missing and emptied otherwise. Its path is canonicalized, so a
+/// run directory behind a symlink (macOS `$TMPDIR`) reaches the compiler under one stable path.
+///
+/// # Errors
+///
+/// Returns an error when a directory or file can't be created or written.
+pub fn save_program(program: KotlinProgram, out_dir: &Path) -> Result<SavedProgram, Error> {
+    create_directory(out_dir)?;
+    let root = canonicalize(out_dir)?;
+    let sources_dir = root.join("sources");
+    prepare_dirs(&[&root, &sources_dir])?;
+    let sources = save_program_files(&sources_dir, &program)?;
+    Ok(SavedProgram {
+        program,
+        root,
+        sources,
+    })
+}
+
+impl SavedProgram {
+    pub fn program(&self) -> &KotlinProgram {
+        &self.program
+    }
+
+    /// The source files of `module`; empty for a module the program doesn't have.
+    pub fn sources_of(&self, module: &str) -> &[PathBuf] {
+        self.sources.get(module).map_or(&[], Vec::as_slice)
+    }
+
+    /// Creates `<root>/build/<name>`, or empties it when it exists, and returns it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the directory can't be created or emptied.
+    pub fn prepare_build_dir(&self, name: &str) -> Result<PathBuf, Error> {
+        let dir = self.root.join("build").join(name);
+        prepare_dirs(&[&dir])?;
+        Ok(dir)
+    }
+
+    /// Each module's output file: `<dir>/<module>.<ext>`.
+    pub fn output_files(&self, dir: &Path, ext: &str) -> HashMap<String, PathBuf> {
+        self.program
+            .modules()
+            .iter()
+            .map(|module| {
+                let file = dir.join(format!("{}.{ext}", module.name));
+                (module.name.clone(), file)
+            })
+            .collect()
+    }
+}
+
 /// Saves the program into the corresponding files in the filesystem.
 ///
-/// Returns a list of absolute paths.
-pub fn save_program_files(
+/// Returns each module's source files.
+fn save_program_files(
     sources_dir: &Path,
     program: &KotlinProgram,
 ) -> Result<HashMap<String, Vec<PathBuf>>, Error> {
@@ -323,8 +385,7 @@ mod tests {
     use anyhow::Error;
 
     fn parse(input: &str) -> Result<KotlinProgram, Error> {
-        let mut bytes = input.as_bytes();
-        parse_program(&mut bytes)
+        parse_program(input)
     }
 
     fn files_of(program: &KotlinProgram) -> Vec<(String, String)> {
@@ -532,5 +593,70 @@ mod tests {
         .expect("parsing does not need an acyclic graph");
 
         assert!(topo_sort_program(&program).is_err());
+    }
+
+    #[test]
+    fn save_program_writes_each_module_under_the_canonical_run_dir() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let out = dir.path().join("run");
+        let program = parse(
+            "// MODULE: utils\n// FILE: a.kt\nval answer = 42\n// MODULE: main(utils)\n// FILE: b.kt\nfun main() {}\n",
+        )
+        .expect("multi-module input should parse");
+
+        let saved = save_program(program, &out).expect("program saves");
+
+        let root = canonicalize(&out).expect("canonical run dir");
+        let a_kt = root.join("sources/utils/a.kt");
+        assert_eq!(saved.sources_of("utils"), std::slice::from_ref(&a_kt));
+        assert_eq!(saved.sources_of("main"), [root.join("sources/main/b.kt")]);
+        assert_eq!(fs::read_to_string(a_kt).unwrap(), "val answer = 42\n");
+        assert!(saved.sources_of("missing").is_empty());
+    }
+
+    #[test]
+    fn save_program_empties_a_reused_run_dir() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let stale = dir.path().join("stale.txt");
+        fs::write(&stale, "").expect("stale file");
+
+        save_program(parse("fun main() {}").unwrap(), dir.path()).expect("program saves");
+
+        assert!(!stale.exists());
+    }
+
+    #[test]
+    fn prepare_build_dir_creates_then_empties_the_dir() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let saved = save_program(parse("fun main() {}").unwrap(), dir.path()).expect("saves");
+
+        let klib_dir = saved.prepare_build_dir("klib").expect("creates");
+        fs::write(klib_dir.join("main.klib"), "").expect("klib");
+        let again = saved.prepare_build_dir("klib").expect("empties");
+
+        let root = canonicalize(dir.path()).expect("canonical run dir");
+        assert_eq!(klib_dir, root.join("build/klib"));
+        assert_eq!(again, klib_dir);
+        assert_eq!(fs::read_dir(&klib_dir).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn output_files_name_each_module_in_the_dir() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let program = parse(
+            "// MODULE: utils\n// FILE: a.kt\nval answer = 42\n// MODULE: main(utils)\n// FILE: b.kt\nfun main() {}\n",
+        )
+        .expect("multi-module input should parse");
+        let saved = save_program(program, dir.path()).expect("saves");
+
+        let files = saved.output_files(Path::new("/out"), "jar");
+
+        assert_eq!(
+            files,
+            HashMap::from([
+                ("utils".to_string(), PathBuf::from("/out/utils.jar")),
+                ("main".to_string(), PathBuf::from("/out/main.jar")),
+            ])
+        );
     }
 }

@@ -1,15 +1,18 @@
 //! Owns the active compile or compile-and-run session and publishes its console transcript.
 
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use async_channel::Sender;
 use gpui_kit::{AsyncApp, Context, EventEmitter, Task, WeakEntity};
+use kbox_core::OutputProgram;
 use kbox_session_runner_client::session::SessionKillHandle;
 
-use crate::runner::{JsRunner, RunControl, RunError, RunOutput};
+use crate::runner::{RunControl, RunError, RunOutput, Running};
 
-const NODE_REQUIRED: &str = "Node.js is required to run Kotlin/JS programs. Install it from https://nodejs.org and make sure `node` is on PATH (or set KBOX_NODE).";
+/// Starts a compiled program: [`crate::runner::run`], or a fake in tests.
+pub type RunFn =
+    Arc<dyn Fn(&OutputProgram, Sender<RunOutput>) -> Result<Running, RunError> + Send + Sync>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionKind {
@@ -82,7 +85,7 @@ impl CompileCancel {
 }
 
 pub struct SessionModel {
-    runner: Arc<dyn JsRunner>,
+    run: RunFn,
     active: Option<ActiveSession>,
 }
 
@@ -104,11 +107,8 @@ enum Stage {
 impl EventEmitter<SessionEvent> for SessionModel {}
 
 impl SessionModel {
-    pub fn new(runner: Arc<dyn JsRunner>) -> Self {
-        Self {
-            runner,
-            active: None,
-        }
+    pub fn new(run: RunFn) -> Self {
+        Self { run, active: None }
     }
 
     pub fn state(&self) -> SessionState {
@@ -168,8 +168,8 @@ impl SessionModel {
         }
     }
 
-    /// Starts a successful Compile & Run's entry file, unless compilation was stopped.
-    pub fn start_run(&mut self, entry: &Path, cx: &mut Context<Self>) {
+    /// Starts a successful Compile & Run's program, unless compilation was stopped.
+    pub fn start_run(&mut self, output: &OutputProgram, cx: &mut Context<Self>) {
         let Some(ActiveSession {
             kind: SessionKind::CompileAndRun,
             stage: Stage::Compiling(cancel),
@@ -183,23 +183,14 @@ impl SessionModel {
         }
 
         cx.emit(SessionEvent::ConsoleCleared);
-        console_output(
-            ConsoleStream::System,
-            format!("> {}", self.runner.command_line(entry)),
-            cx,
-        );
-        let label = self.runner.label(entry);
         let (tx, rx) = async_channel::unbounded();
-        let control = match self.runner.start(entry, tx) {
-            Ok(control) => control,
-            Err(error) => {
-                let (title, message) = match error {
-                    RunError::NodeNotFound => ("Node.js not found".into(), NODE_REQUIRED.into()),
-                    RunError::Spawn(error) => (
-                        "Could not run Kotlin/JS program".into(),
-                        format!("Could not start {label}: {error}"),
-                    ),
-                };
+        let Running {
+            control,
+            label,
+            command_line,
+        } = match (self.run)(output, tx) {
+            Ok(running) => running,
+            Err(RunError { title, message }) => {
                 cx.emit(SessionEvent::RunFailed {
                     title,
                     message: message.clone(),
@@ -209,6 +200,7 @@ impl SessionModel {
                 return;
             }
         };
+        console_output(ConsoleStream::System, format!("> {command_line}"), cx);
 
         let pump = cx.spawn(async move |session: WeakEntity<Self>, cx: &mut AsyncApp| {
             loop {
@@ -318,20 +310,35 @@ fn console_output(stream: ConsoleStream, text: String, cx: &mut Context<SessionM
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
+    use std::path::PathBuf;
     use std::rc::Rc;
 
     use gpui_kit::{Entity, Subscription, TestAppContext};
+    use kbox_core::JsOutput;
 
     use super::*;
     use crate::AppState;
-    use crate::test_support::init_app_state_with_runner;
+    use crate::test_support::init_app_state_with_run;
 
+    /// A fake program starter: records what it was given and answers with `emit`, or fails
+    /// with `error`.
     #[derive(Default)]
-    struct FakeRunner {
-        output: Mutex<Option<async_channel::Sender<RunOutput>>>,
+    struct FakeRun {
+        output: Mutex<Option<Sender<RunOutput>>>,
+        error: Option<RunError>,
     }
 
-    impl FakeRunner {
+    impl FakeRun {
+        fn failing(title: &str, message: &str) -> Self {
+            Self {
+                error: Some(RunError {
+                    title: title.into(),
+                    message: message.into(),
+                }),
+                ..Self::default()
+            }
+        }
+
         fn emit(&self, event: RunOutput) {
             self.output
                 .lock()
@@ -341,28 +348,26 @@ mod tests {
                 .try_send(event)
                 .unwrap();
         }
-    }
-
-    impl JsRunner for FakeRunner {
-        fn label(&self, _: &Path) -> String {
-            "node main.mjs".into()
-        }
-
-        fn command_line(&self, _: &Path) -> String {
-            "node --enable-source-maps main.mjs".into()
-        }
 
         fn start(
             &self,
-            _: &Path,
-            output: async_channel::Sender<RunOutput>,
-        ) -> Result<Box<dyn RunControl>, RunError> {
+            _program: &OutputProgram,
+            output: Sender<RunOutput>,
+        ) -> Result<Running, RunError> {
+            if let Some(error) = &self.error {
+                return Err(error.clone());
+            }
             *self.output.lock().unwrap() = Some(output.clone());
-            Ok(Box::new(FakeControl(output)))
+            let (label, command_line) = ("node main.mjs", "node --enable-source-maps main.mjs");
+            Ok(Running {
+                control: Box::new(FakeControl(output)),
+                label: label.into(),
+                command_line: command_line.into(),
+            })
         }
     }
 
-    struct FakeControl(async_channel::Sender<RunOutput>);
+    struct FakeControl(Sender<RunOutput>);
 
     impl RunControl for FakeControl {
         fn write_stdin(&mut self, text: &str) -> std::io::Result<()> {
@@ -375,10 +380,18 @@ mod tests {
         }
     }
 
-    fn setup(runner: Arc<dyn JsRunner>, cx: &mut TestAppContext) -> Entity<SessionModel> {
+    fn setup(fake: &Arc<FakeRun>, cx: &mut TestAppContext) -> Entity<SessionModel> {
+        let fake = fake.clone();
+        let run: RunFn = Arc::new(move |program, output| fake.start(program, output));
         cx.update(|cx| {
-            init_app_state_with_runner(None, runner, cx);
+            init_app_state_with_run(None, run, cx);
             AppState::global(cx).session.clone()
+        })
+    }
+
+    fn js_output() -> OutputProgram {
+        OutputProgram::Js(JsOutput {
+            entry: PathBuf::from("/out/build/js/main.mjs"),
         })
     }
 
@@ -414,20 +427,20 @@ mod tests {
 
     #[gpui_kit::test]
     fn compile_and_run_streams_output_and_returns_to_idle(cx: &mut TestAppContext) {
-        let runner = Arc::new(FakeRunner::default());
-        let session = setup(runner.clone(), cx);
+        let fake = Arc::new(FakeRun::default());
+        let session = setup(&fake, cx);
         let (events, _subscription) = record(&session, cx);
 
         cx.update(|cx| {
             session.update(cx, |session, cx| {
                 assert!(session.begin(SessionKind::CompileAndRun, cx).is_some());
                 assert!(session.begin(SessionKind::Compile, cx).is_none());
-                session.start_run(Path::new("main.mjs"), cx);
+                session.start_run(&js_output(), cx);
                 session.send_input("hello\n", cx);
             })
         });
-        runner.emit(RunOutput::Stderr("error".into()));
-        runner.emit(RunOutput::Exited(Some(0)));
+        fake.emit(RunOutput::Stderr("error".into()));
+        fake.emit(RunOutput::Exited(Some(0)));
         cx.run_until_parked();
 
         assert_eq!(
@@ -453,18 +466,18 @@ mod tests {
 
     #[gpui_kit::test]
     fn stopped_compile_cannot_start_runner(cx: &mut TestAppContext) {
-        let runner = Arc::new(FakeRunner::default());
-        let session = setup(runner.clone(), cx);
+        let fake = Arc::new(FakeRun::default());
+        let session = setup(&fake, cx);
         cx.update(|cx| {
             session.update(cx, |session, cx| {
                 let cancel = session.begin(SessionKind::CompileAndRun, cx).unwrap();
                 session.stop(cx);
                 assert!(cancel.is_cancelled());
-                session.start_run(Path::new("main.mjs"), cx);
+                session.start_run(&js_output(), cx);
                 assert_eq!(session.state(), SessionState::Idle);
             })
         });
-        assert!(runner.output.lock().unwrap().is_none());
+        assert!(fake.output.lock().unwrap().is_none());
     }
 
     #[cfg(unix)]
@@ -491,12 +504,12 @@ mod tests {
 
     #[gpui_kit::test]
     fn stopped_program_reports_stop_and_returns_to_idle(cx: &mut TestAppContext) {
-        let session = setup(Arc::new(FakeRunner::default()), cx);
+        let session = setup(&Arc::new(FakeRun::default()), cx);
         let (events, _subscription) = record(&session, cx);
         cx.update(|cx| {
             session.update(cx, |session, cx| {
                 session.begin(SessionKind::CompileAndRun, cx).unwrap();
-                session.start_run(Path::new("main.mjs"), cx);
+                session.start_run(&js_output(), cx);
                 session.stop(cx);
             })
         });
@@ -508,15 +521,14 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn missing_node_reports_hint_without_entering_running(cx: &mut TestAppContext) {
-        let dir = tempfile::tempdir().unwrap();
-        let runner = crate::runner::NodeRunner::with_binary(dir.path().join("missing-node"));
-        let session = setup(Arc::new(runner), cx);
+    fn a_failed_start_reports_the_error_without_entering_running(cx: &mut TestAppContext) {
+        let fake = Arc::new(FakeRun::failing("Node.js not found", "Install Node.js."));
+        let session = setup(&fake, cx);
         let (events, _subscription) = record(&session, cx);
         cx.update(|cx| {
             session.update(cx, |session, cx| {
                 session.begin(SessionKind::CompileAndRun, cx).unwrap();
-                session.start_run(&dir.path().join("main.mjs"), cx);
+                session.start_run(&js_output(), cx);
                 assert_eq!(session.state(), SessionState::Idle);
             })
         });
@@ -527,12 +539,11 @@ mod tests {
             [
                 state(SessionStage::Compiling),
                 SessionEvent::ConsoleCleared,
-                system("> node --enable-source-maps main.mjs"),
                 SessionEvent::RunFailed {
                     title: "Node.js not found".into(),
-                    message: NODE_REQUIRED.into()
+                    message: "Install Node.js.".into()
                 },
-                system(NODE_REQUIRED),
+                system("Install Node.js."),
                 SessionEvent::StateChanged(SessionState::Idle),
             ]
         );

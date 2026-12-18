@@ -13,12 +13,12 @@ pub mod wasm;
 
 pub use args::CompilerArg;
 pub use compiler::{
-    CompileRequest, CompilerExecutionResponse, CompilerExecutor, CompilerPhase,
-    PipelinePhaseResponse, PipelineResponse,
+    CompilationResult, CompileRequest, CompilerExecutionResponse, CompilerExecutor, CompilerPhase,
+    OutputProgram, PhaseReport, compile, compile_modules,
 };
 pub use diagnostics::{CompilerDiagnostic, DiagnosticLocation, DiagnosticSeverity};
 pub use env::CompilerEnvironment;
-pub use js::{compile_js, js_entry_file, js_pipeline};
+pub use js::{JsOutput, KlibOutput, compile_js, js_pipeline};
 pub use persistence::{
     load_selected_compiler_target, load_selected_compiler_version, save_selected_compiler_target,
     save_selected_compiler_version,

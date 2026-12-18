@@ -15,8 +15,7 @@ use crate::model::FileSystemModel;
 use crate::model::OpenDocumentsModel;
 use crate::model::compiler_catalog::{CompilerCatalogModel, display_name};
 use crate::model::log::LogModel;
-use crate::model::session::SessionModel;
-use crate::runner::{JsRunner, NodeRunner};
+use crate::model::session::{RunFn, SessionModel};
 
 pub struct AppState {
     pub logs: Entity<LogModel>,
@@ -27,13 +26,14 @@ pub struct AppState {
     pub session: Entity<SessionModel>,
 }
 
-/// Configures compiler discovery, selection persistence and the runner for programs.
+/// Configures compiler discovery, selection persistence and how programs run.
 pub struct AppConfig {
     pub kotlinc_sources: Option<PathBuf>,
     pub release_source: Arc<dyn ReleaseSource>,
     pub store: CompilerStore,
     pub persist_selection: bool,
-    pub runner: Option<Arc<dyn JsRunner>>,
+    /// Starts compiled programs; `None` runs them for real with [`crate::runner::run`].
+    pub run: Option<RunFn>,
 }
 
 impl Global for AppState {}
@@ -46,7 +46,7 @@ impl AppState {
                 release_source: Arc::new(GitHubReleases::new()),
                 store: CompilerStore::new(compilers_dir()),
                 persist_selection: true,
-                runner: None,
+                run: None,
             },
             cx,
         );
@@ -56,13 +56,11 @@ impl AppState {
         let logs = cx.new(|_| LogModel::new());
         let file_system = cx.new(FileSystemModel::new);
         let open_documents = cx.new(|_| OpenDocumentsModel::new());
-        let session = cx.new(|_| {
-            SessionModel::new(
-                config
-                    .runner
-                    .unwrap_or_else(|| Arc::new(NodeRunner::from_env())),
-            )
-        });
+        let run = config
+            .run
+            .clone()
+            .unwrap_or_else(|| Arc::new(crate::runner::run));
+        let session = cx.new(|_| SessionModel::new(run));
         let local_sources = config.kotlinc_sources.clone();
         let catalog = cx.new(|cx| {
             CompilerCatalogModel::new(
@@ -73,6 +71,16 @@ impl AppState {
             )
         });
         let compiler = cx.new(|_| CompilerModel::new(config.persist_selection));
+
+        // The saved target, or the default one. Activated before the compiler pick so the
+        // first flag load already follows the target. The startup pick is not persisted.
+        let saved_target = if config.persist_selection {
+            load_selected_compiler_target().ok().flatten()
+        } else {
+            None
+        };
+        let target = saved_target.unwrap_or(CompilerTarget::Js);
+        compiler.update(cx, |compiler, cx| compiler.activate_target(target, cx));
 
         let saved = if config.persist_selection {
             load_selected_compiler_version().ok().flatten()
@@ -96,15 +104,6 @@ impl AppState {
                 Err(error) => log::warn!("failed to load startup compiler: {error:#}"),
             }
         }
-
-        // The saved target, or the only one kbox supports today. The startup pick is not persisted.
-        let saved_target = if config.persist_selection {
-            load_selected_compiler_target().ok().flatten()
-        } else {
-            None
-        };
-        let target = saved_target.unwrap_or(CompilerTarget::Js);
-        compiler.update(cx, |compiler, cx| compiler.activate_target(target, cx));
 
         cx.set_global(Self {
             logs,

@@ -10,7 +10,7 @@ use super::compile_command::{CompileOutcome, compile_snippet};
 use crate::AppState;
 use crate::model::session::SessionKind;
 
-/// Compiles the snippet, then hands the entry file to the session to run independently.
+/// Compiles the snippet, then hands the program it produced to the session to run.
 pub struct CompileAndRunCommand {
     pub code: String,
     pub args: BTreeMap<CompilerPhase, Vec<String>>,
@@ -27,8 +27,8 @@ impl Command for CompileAndRunCommand {
         };
 
         let result = match compile_snippet(self.code.clone(), self.args.clone(), cancel, cx).await {
-            Ok(CompileOutcome::Succeeded(artifact)) => {
-                session.update(cx, |session, cx| session.start_run(&artifact, cx));
+            Ok(CompileOutcome::Succeeded(output)) => {
+                session.update(cx, |session, cx| session.start_run(&output, cx));
                 return Ok(());
             }
             result => result.map(|_| ()),
@@ -43,7 +43,6 @@ mod tests {
     use std::cell::RefCell;
     use std::process::Command;
     use std::rc::Rc;
-    use std::sync::Arc;
 
     use gpui_kit::{Subscription, TestAppContext};
 
@@ -51,8 +50,7 @@ mod tests {
     use crate::commands::compile_command::tests::{execute_with_logs, poll_until};
     use crate::model::log::LogLevel;
     use crate::model::session::{ConsoleStream, SessionEvent, SessionStage, SessionState};
-    use crate::runner::NodeRunner;
-    use crate::test_support::{init_app_state, init_app_state_with_runner};
+    use crate::test_support::init_app_state;
 
     fn record_session(cx: &mut TestAppContext) -> (Rc<RefCell<Vec<SessionEvent>>>, Subscription) {
         let session = cx.read(|cx| AppState::global(cx).session.clone());
@@ -115,13 +113,7 @@ mod tests {
             return;
         }
 
-        cx.update(|cx| {
-            init_app_state_with_runner(
-                Some(sources.into()),
-                Arc::new(NodeRunner::with_binary("node")),
-                cx,
-            )
-        });
+        cx.update(|cx| init_app_state(Some(sources.into()), cx));
         let (events, _subscription) = record_session(cx);
         let (result, _) = execute_with_logs(hello(), cx);
         result.expect("compilation should succeed");
