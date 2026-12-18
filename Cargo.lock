@@ -4158,7 +4158,7 @@ dependencies = [
 
 [[package]]
 name = "kbox-compilers"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "kbox-core",
@@ -4173,7 +4173,7 @@ dependencies = [
 
 [[package]]
 name = "kbox-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "petgraph",
@@ -4183,7 +4183,7 @@ dependencies = [
 
 [[package]]
 name = "kbox-desktop"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "gpui-kit",
@@ -4198,7 +4198,7 @@ dependencies = [
 
 [[package]]
 name = "kbox-session-runner-client"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "cafebabe",
@@ -4212,7 +4212,7 @@ dependencies = [
 
 [[package]]
 name = "kbox-ui"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "async-channel",
