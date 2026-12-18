@@ -1,5 +1,6 @@
 //! Owns the active compile or compile-and-run session and publishes its console transcript.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -11,8 +12,11 @@ use kbox_session_runner_client::session::SessionKillHandle;
 use crate::runner::{RunControl, RunError, RunOutput, Running};
 
 /// Starts a compiled program: [`crate::runner::run`], or a fake in tests.
-pub type RunFn =
-    Arc<dyn Fn(&OutputProgram, Sender<RunOutput>) -> Result<Running, RunError> + Send + Sync>;
+pub type RunFn = Arc<
+    dyn Fn(&OutputProgram, Option<&Path>, Sender<RunOutput>) -> Result<Running, RunError>
+        + Send
+        + Sync,
+>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionKind {
@@ -169,7 +173,14 @@ impl SessionModel {
     }
 
     /// Starts a successful Compile & Run's program, unless compilation was stopped.
-    pub fn start_run(&mut self, output: &OutputProgram, cx: &mut Context<Self>) {
+    ///
+    /// `jvm_stdlib` is the compiler's `kotlin-stdlib.jar`, which JVM programs run against.
+    pub fn start_run(
+        &mut self,
+        output: &OutputProgram,
+        jvm_stdlib: Option<&Path>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(ActiveSession {
             kind: SessionKind::CompileAndRun,
             stage: Stage::Compiling(cancel),
@@ -188,7 +199,7 @@ impl SessionModel {
             control,
             label,
             command_line,
-        } = match (self.run)(output, tx) {
+        } = match (self.run)(output, jvm_stdlib, tx) {
             Ok(running) => running,
             Err(RunError { title, message }) => {
                 cx.emit(SessionEvent::RunFailed {
@@ -314,7 +325,7 @@ mod tests {
     use std::rc::Rc;
 
     use gpui_kit::{Entity, Subscription, TestAppContext};
-    use kbox_core::JsOutput;
+    use kbox_core::{JsOutput, JvmOutput};
 
     use super::*;
     use crate::AppState;
@@ -325,6 +336,7 @@ mod tests {
     #[derive(Default)]
     struct FakeRun {
         output: Mutex<Option<Sender<RunOutput>>>,
+        jvm_stdlib: Mutex<Option<PathBuf>>,
         error: Option<RunError>,
     }
 
@@ -351,14 +363,19 @@ mod tests {
 
         fn start(
             &self,
-            _program: &OutputProgram,
+            program: &OutputProgram,
+            jvm_stdlib: Option<&Path>,
             output: Sender<RunOutput>,
         ) -> Result<Running, RunError> {
             if let Some(error) = &self.error {
                 return Err(error.clone());
             }
             *self.output.lock().unwrap() = Some(output.clone());
-            let (label, command_line) = ("node main.mjs", "node --enable-source-maps main.mjs");
+            *self.jvm_stdlib.lock().unwrap() = jvm_stdlib.map(Path::to_path_buf);
+            let (label, command_line) = match program {
+                OutputProgram::Js(_) => ("node main.mjs", "node --enable-source-maps main.mjs"),
+                OutputProgram::Jvm(_) => ("java MainKt", "java -cp /out/build/jvm/main.jar MainKt"),
+            };
             Ok(Running {
                 control: Box::new(FakeControl(output)),
                 label: label.into(),
@@ -382,7 +399,8 @@ mod tests {
 
     fn setup(fake: &Arc<FakeRun>, cx: &mut TestAppContext) -> Entity<SessionModel> {
         let fake = fake.clone();
-        let run: RunFn = Arc::new(move |program, output| fake.start(program, output));
+        let run: RunFn =
+            Arc::new(move |program, jvm_stdlib, output| fake.start(program, jvm_stdlib, output));
         cx.update(|cx| {
             init_app_state_with_run(None, run, cx);
             AppState::global(cx).session.clone()
@@ -392,6 +410,13 @@ mod tests {
     fn js_output() -> OutputProgram {
         OutputProgram::Js(JsOutput {
             entry: PathBuf::from("/out/build/js/main.mjs"),
+        })
+    }
+
+    fn jvm_output() -> OutputProgram {
+        OutputProgram::Jvm(JvmOutput {
+            main_jar: PathBuf::from("/out/build/jvm/main.jar"),
+            jars: vec![],
         })
     }
 
@@ -435,7 +460,7 @@ mod tests {
             session.update(cx, |session, cx| {
                 assert!(session.begin(SessionKind::CompileAndRun, cx).is_some());
                 assert!(session.begin(SessionKind::Compile, cx).is_none());
-                session.start_run(&js_output(), cx);
+                session.start_run(&js_output(), None, cx);
                 session.send_input("hello\n", cx);
             })
         });
@@ -473,7 +498,7 @@ mod tests {
                 let cancel = session.begin(SessionKind::CompileAndRun, cx).unwrap();
                 session.stop(cx);
                 assert!(cancel.is_cancelled());
-                session.start_run(&js_output(), cx);
+                session.start_run(&js_output(), None, cx);
                 assert_eq!(session.state(), SessionState::Idle);
             })
         });
@@ -509,7 +534,7 @@ mod tests {
         cx.update(|cx| {
             session.update(cx, |session, cx| {
                 session.begin(SessionKind::CompileAndRun, cx).unwrap();
-                session.start_run(&js_output(), cx);
+                session.start_run(&js_output(), None, cx);
                 session.stop(cx);
             })
         });
@@ -528,7 +553,7 @@ mod tests {
         cx.update(|cx| {
             session.update(cx, |session, cx| {
                 session.begin(SessionKind::CompileAndRun, cx).unwrap();
-                session.start_run(&js_output(), cx);
+                session.start_run(&js_output(), None, cx);
                 assert_eq!(session.state(), SessionState::Idle);
             })
         });
@@ -544,6 +569,41 @@ mod tests {
                     message: "Install Node.js.".into()
                 },
                 system("Install Node.js."),
+                SessionEvent::StateChanged(SessionState::Idle),
+            ]
+        );
+    }
+
+    #[gpui_kit::test]
+    fn jvm_run_gets_the_stdlib_and_streams_output(cx: &mut TestAppContext) {
+        let fake = Arc::new(FakeRun::default());
+        let session = setup(&fake, cx);
+        let (events, _subscription) = record(&session, cx);
+        let stdlib = PathBuf::from("/kotlinc/lib/kotlin-stdlib.jar");
+
+        cx.update(|cx| {
+            session.update(cx, |session, cx| {
+                assert!(session.begin(SessionKind::CompileAndRun, cx).is_some());
+                session.start_run(&jvm_output(), Some(&stdlib), cx);
+            })
+        });
+        fake.emit(RunOutput::Stdout("Hello\n".into()));
+        fake.emit(RunOutput::Exited(Some(0)));
+        cx.run_until_parked();
+
+        assert_eq!(*fake.jvm_stdlib.lock().unwrap(), Some(stdlib));
+        assert_eq!(
+            *events.borrow(),
+            [
+                state(SessionStage::Compiling),
+                SessionEvent::ConsoleCleared,
+                system("> java -cp /out/build/jvm/main.jar MainKt"),
+                state(SessionStage::Running),
+                SessionEvent::ConsoleOutput {
+                    stream: ConsoleStream::Stdout,
+                    text: "Hello\n".into()
+                },
+                system("java MainKt finished with exit code 0"),
                 SessionEvent::StateChanged(SessionState::Idle),
             ]
         );

@@ -1,9 +1,13 @@
 //! Runs compiled programs and streams their output.
 //!
-//! [`run`] is the one place that picks how a program runs: Node.js for JS and Wasm.
+//! [`run`] is the one place that picks how a program runs: Node.js for JS and Wasm, Java for
+//! the JVM.
 
+mod java;
 mod node;
 mod process;
+
+use std::path::Path;
 
 use async_channel::Sender;
 use kbox_core::OutputProgram;
@@ -52,11 +56,18 @@ pub struct Running {
 
 /// Starts `output`, streaming what it prints and its exit to `out`.
 ///
+/// `jvm_stdlib` is the compiler's `kotlin-stdlib.jar`, which JVM programs run against.
+///
 /// # Errors
 ///
 /// Returns why the program didn't start.
-pub fn run(output: &OutputProgram, out: Sender<RunOutput>) -> Result<Running, RunError> {
+pub fn run(
+    output: &OutputProgram,
+    jvm_stdlib: Option<&Path>,
+    out: Sender<RunOutput>,
+) -> Result<Running, RunError> {
     match output {
         OutputProgram::Js(js) => node::run_js(js, out),
+        OutputProgram::Jvm(jvm) => java::run_jvm(jvm, jvm_stdlib, out),
     }
 }

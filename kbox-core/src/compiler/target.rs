@@ -113,6 +113,7 @@ mod tests {
             PathBuf::from("/kotlinc/lib/kotlin-stdlib-js.klib"),
             PathBuf::from("/kotlinc/lib/kotlin-stdlib-wasm-js.klib"),
             PathBuf::from("/kotlinc/lib/kotlin-stdlib-wasm-wasi.klib"),
+            PathBuf::from("/kotlinc/lib/kotlin-stdlib.jar"),
         )
         .with_build_version(build)
     }
@@ -121,6 +122,7 @@ mod tests {
     fn targets_accept_compilers_from_their_minimum_version() {
         for (target, build) in [
             (CompilerTarget::Js, "2.0.0-release-1"),
+            (CompilerTarget::Jvm, "2.0.0-release-1"),
             (CompilerTarget::WasmJs, "2.4.0-release-1"),
             (CompilerTarget::WasmWasi, "2.4.20-release-1"),
             (CompilerTarget::WasmWasi, "2.5.255-SNAPSHOT"),
@@ -139,6 +141,11 @@ mod tests {
                 CompilerTarget::Js,
                 "1.9.24-release-822",
                 "Kotlin 1.9.24 doesn't support the js target: kbox supports js on Kotlin 2.0.0 and newer.",
+            ),
+            (
+                CompilerTarget::Jvm,
+                "1.9.24-release-822",
+                "Kotlin 1.9.24 doesn't support the jvm target: kbox supports jvm on Kotlin 2.0.0 and newer.",
             ),
             (
                 CompilerTarget::WasmJs,
@@ -160,7 +167,13 @@ mod tests {
 
     #[test]
     fn unknown_compiler_version_is_not_rejected() {
-        let env = CompilerEnvironment::new(vec![], PathBuf::new(), PathBuf::new(), PathBuf::new());
+        let env = CompilerEnvironment::new(
+            vec![],
+            PathBuf::new(),
+            PathBuf::new(),
+            PathBuf::new(),
+            PathBuf::new(),
+        );
         assert!(CompilerTarget::WasmWasi.ensure_supported(&env).is_ok());
     }
 }

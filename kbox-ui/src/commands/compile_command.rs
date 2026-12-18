@@ -432,6 +432,31 @@ pub(super) mod tests {
     }
 
     #[gpui_kit::test]
+    fn compiles_a_jvm_snippet_with_a_real_kotlinc(cx: &mut TestAppContext) {
+        if let Some(output) = compile_with_real_kotlinc(CompilerTarget::Jvm, "fun main() {}", cx) {
+            assert!(output.join("build/jvm/main.jar").is_file());
+        }
+    }
+
+    /// Real multi-module compile on the JVM target; needs a Kotlin dist, so it is gated on
+    /// `KOTLINC_SOURCES`.
+    #[gpui_kit::test]
+    fn compiles_a_multi_module_jvm_snippet_with_a_real_kotlinc(cx: &mut TestAppContext) {
+        let code = "\
+// MODULE: library
+// FILE: Greeting.kt
+fun greeting() = \"Hello\"
+// MODULE: main(library)
+// FILE: main.kt
+fun main() { println(greeting()) }
+";
+        if let Some(output) = compile_with_real_kotlinc(CompilerTarget::Jvm, code, cx) {
+            assert!(output.join("build/jvm/library.jar").is_file());
+            assert!(output.join("build/jvm/main.jar").is_file());
+        }
+    }
+
+    #[gpui_kit::test]
     fn compiles_a_snippet_with_a_real_kotlinc(cx: &mut TestAppContext) {
         let Some(sources) = std::env::var_os(kbox_core::env::KOTLINC_SOURCES) else {
             return;

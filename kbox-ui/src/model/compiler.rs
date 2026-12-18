@@ -35,10 +35,15 @@ impl CompilerModel {
         }
     }
 
-    fn load_args(jar_files: Vec<PathBuf>, cx: &mut Context<Self>) -> Task<()> {
+    /// Reads the flags of `target`'s compiler arguments class, e.g. `K2JSCompilerArguments`.
+    fn load_args(
+        jar_files: Vec<PathBuf>,
+        target: CompilerTarget,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
         cx.spawn(async move |entity: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = cx
-                .background_spawn(async move { read_compiler_args(CompilerTarget::Js, &jar_files) })
+                .background_spawn(async move { read_compiler_args(target, &jar_files) })
                 .await;
 
             match result {
@@ -115,8 +120,15 @@ impl CompilerModel {
     }
 
     /// Makes `target` the active target without persisting it. Used for the startup pick.
+    ///
+    /// Switching targets also reloads the flag suggestions, which follow the target's
+    /// compiler arguments class.
     pub fn activate_target(&mut self, target: CompilerTarget, cx: &mut Context<Self>) {
+        let changed = self.selected_target != Some(target);
         self.selected_target = Some(target);
+        if changed && let Ok(environment) = self.environment.as_ref().cloned() {
+            self.set_environment(environment, cx);
+        }
         cx.notify();
     }
 
@@ -133,7 +145,8 @@ impl CompilerModel {
     /// Replaces the environment, clears the args and reloads them in the background.
     pub fn set_environment(&mut self, environment: CompilerEnvironment, cx: &mut Context<Self>) {
         self.args.clear();
-        self._args_task = Self::load_args(environment.jar_files().to_vec(), cx);
+        let target = self.selected_target.unwrap_or(CompilerTarget::Js);
+        self._args_task = Self::load_args(environment.jar_files().to_vec(), target, cx);
         self.environment = Ok(environment);
         cx.notify();
     }

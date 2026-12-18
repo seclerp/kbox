@@ -28,7 +28,20 @@ impl Command for CompileAndRunCommand {
 
         let result = match compile_snippet(self.code.clone(), self.args.clone(), cancel, cx).await {
             Ok(CompileOutcome::Succeeded(output)) => {
-                session.update(cx, |session, cx| session.start_run(&output, cx));
+                // JVM programs run against the compiler's stdlib jar. The version and target
+                // selectors are disabled during a session, so this is the compiler that just
+                // compiled.
+                let jvm_stdlib = cx.read_global(|state: &AppState, cx| {
+                    state.compiler.read_with(cx, |compiler, _| {
+                        compiler
+                            .environment()
+                            .ok()
+                            .and_then(|environment| environment.jvm_stdlib_file().cloned())
+                    })
+                });
+                session.update(cx, |session, cx| {
+                    session.start_run(&output, jvm_stdlib.as_deref(), cx)
+                });
                 return Ok(());
             }
             result => result.map(|_| ()),
@@ -134,5 +147,116 @@ mod tests {
             .collect();
         assert_eq!(stdout, "Hello\n", "{events:?}");
         assert!(events.iter().any(|event| matches!(event, SessionEvent::ConsoleOutput { stream: ConsoleStream::System, text } if text == "node main.mjs finished with exit code 0" || text == "node main.js finished with exit code 0")), "{events:?}");
+    }
+
+    /// Real end-to-end compile-and-run on the JVM target; needs a Kotlin dist and `java`,
+    /// so it is gated on `KOTLINC_SOURCES`.
+    #[gpui_kit::test]
+    fn compiles_with_kotlinc_and_runs_with_java(cx: &mut TestAppContext) {
+        if !jvm_e2e_available(cx) {
+            return;
+        }
+        let (events, _subscription) = record_session(cx);
+        let (result, _) = execute_with_logs(hello(), cx);
+        result.expect("compilation should succeed");
+        poll_until(cx, || {
+            events.borrow().last() == Some(&SessionEvent::StateChanged(SessionState::Idle))
+        });
+
+        let events = events.borrow();
+        let stdout: String = events
+            .iter()
+            .filter_map(|event| match event {
+                SessionEvent::ConsoleOutput {
+                    stream: ConsoleStream::Stdout,
+                    text,
+                } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stdout, "Hello\n", "{events:?}");
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                SessionEvent::ConsoleOutput { stream: ConsoleStream::System, text }
+                    if text == "java MainKt finished with exit code 0"
+            )),
+            "{events:?}"
+        );
+    }
+
+    /// Real multi-module compile-and-run on the JVM target; needs a Kotlin dist and `java`,
+    /// so it is gated on `KOTLINC_SOURCES`. Exercises the per-module jars: `main` resolves
+    /// `library`'s jar through `-classpath` at compile time and on the `java -cp` at run time.
+    #[gpui_kit::test]
+    fn compiles_a_multi_module_jvm_snippet_and_runs_it_with_java(cx: &mut TestAppContext) {
+        if !jvm_e2e_available(cx) {
+            return;
+        }
+        let code = "\
+// MODULE: library
+// FILE: Greeting.kt
+fun greeting() = \"Hello\"
+// MODULE: main(library)
+// FILE: main.kt
+fun main() { println(greeting()) }
+";
+        let (events, _subscription) = record_session(cx);
+        let (result, _) = execute_with_logs(
+            CompileAndRunCommand {
+                code: code.into(),
+                args: BTreeMap::new(),
+            },
+            cx,
+        );
+        result.expect("compilation should succeed");
+        poll_until(cx, || {
+            events.borrow().last() == Some(&SessionEvent::StateChanged(SessionState::Idle))
+        });
+
+        let events = events.borrow();
+        let stdout: String = events
+            .iter()
+            .filter_map(|event| match event {
+                SessionEvent::ConsoleOutput {
+                    stream: ConsoleStream::Stdout,
+                    text,
+                } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stdout, "Hello\n", "{events:?}");
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                SessionEvent::ConsoleOutput { stream: ConsoleStream::System, text }
+                    if text == "java MainKt finished with exit code 0"
+            )),
+            "{events:?}"
+        );
+    }
+
+    /// Initializes the JVM-target e2e setup; `false` when its prerequisites are missing.
+    fn jvm_e2e_available(cx: &mut TestAppContext) -> bool {
+        let Some(sources) = std::env::var_os(kbox_core::env::KOTLINC_SOURCES) else {
+            return false;
+        };
+        // The same Java the run uses.
+        if !Command::new(kbox_core::process::java_path())
+            .arg("-version")
+            .output()
+            .is_ok_and(|output| output.status.success())
+        {
+            return false;
+        }
+
+        cx.update(|cx| {
+            init_app_state(Some(sources.into()), cx);
+            let compiler = AppState::global(cx).compiler.clone();
+            compiler.update(cx, |compiler, cx| {
+                compiler.activate_target(kbox_core::CompilerTarget::Jvm, cx)
+            });
+        });
+        true
     }
 }

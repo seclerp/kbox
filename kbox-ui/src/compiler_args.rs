@@ -1,5 +1,5 @@
 use kbox_core::compiler::wasm::{WasmTarget, wasm_pipeline};
-use kbox_core::{CompilerPhase, CompilerTarget, js_pipeline};
+use kbox_core::{CompilerPhase, CompilerTarget, js_pipeline, jvm_pipeline};
 
 /// Parses args-editor text into compiler arguments: one argument per
 /// non-empty line, trimmed.
@@ -18,6 +18,7 @@ pub fn stage_label(stage: CompilerPhase) -> &'static str {
         CompilerPhase::Js => "klib → js",
         CompilerPhase::WasmJs => "klib → wasm-js",
         CompilerPhase::WasmWasi => "klib → wasm-wasi",
+        CompilerPhase::Jvm => "Kotlin → jvm",
     }
 }
 
@@ -29,6 +30,7 @@ pub fn all_stages() -> impl Iterator<Item = CompilerPhase> {
         CompilerPhase::Js,
         CompilerPhase::WasmJs,
         CompilerPhase::WasmWasi,
+        CompilerPhase::Jvm,
     ]
     .into_iter()
 }
@@ -39,7 +41,7 @@ pub fn target_stages(target: Option<CompilerTarget>) -> &'static [CompilerPhase]
         None | Some(CompilerTarget::Js) => js_pipeline(),
         Some(CompilerTarget::WasmJs) => wasm_pipeline(&WasmTarget::WasmJs),
         Some(CompilerTarget::WasmWasi) => wasm_pipeline(&WasmTarget::WasmWasi),
-        Some(CompilerTarget::Jvm) => &[],
+        Some(CompilerTarget::Jvm) => jvm_pipeline(),
     }
 }
 
@@ -83,6 +85,7 @@ mod tests {
             target_stages(Some(CompilerTarget::WasmWasi)),
             wasm_pipeline(&WasmTarget::WasmWasi)
         );
+        assert_eq!(target_stages(Some(CompilerTarget::Jvm)), jvm_pipeline());
     }
 
     #[test]
@@ -92,6 +95,7 @@ mod tests {
             CompilerTarget::Js,
             CompilerTarget::WasmJs,
             CompilerTarget::WasmWasi,
+            CompilerTarget::Jvm,
         ] {
             for stage in target_stages(Some(target)) {
                 assert!(editors.contains(stage), "{stage:?} has no editor");

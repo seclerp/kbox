@@ -30,3 +30,7 @@ pub const KBOX_SELECTED_COMPILER_TARGET_FILE: &str = "KBOX_SELECTED_COMPILER_TAR
 
 /// Path to the Node.js executable used to run compiled Kotlin/JS programs; defaults to `node` on PATH.
 pub const KBOX_NODE: &str = "KBOX_NODE";
+
+/// Path to the Java executable used to run compiled Kotlin/JVM programs; defaults to
+/// [`crate::process::java_path`], the Java that runs the compiler.
+pub const KBOX_JAVA: &str = "KBOX_JAVA";

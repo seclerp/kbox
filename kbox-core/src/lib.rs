@@ -10,8 +10,8 @@ pub mod snippet;
 pub use compiler::{
     CompilationResult, CompileRequest, CompilerArg, CompilerDiagnostic, CompilerEnvironment,
     CompilerExecutionResponse, CompilerExecutor, CompilerId, CompilerPhase, CompilerTarget,
-    DiagnosticLocation, DiagnosticSeverity, JsOutput, KotlinVersion, OutputProgram, PhaseReport,
-    compile, js_pipeline, load_selected_compiler_target, load_selected_compiler_version,
-    save_selected_compiler_target, save_selected_compiler_version,
+    DiagnosticLocation, DiagnosticSeverity, JsOutput, JvmOutput, KotlinVersion, OutputProgram,
+    PhaseReport, compile, js_pipeline, jvm_pipeline, load_selected_compiler_target,
+    load_selected_compiler_version, save_selected_compiler_target, save_selected_compiler_version,
 };
 pub use snippet::{load_last_snippet, save_last_snippet};

@@ -4227,6 +4227,7 @@ dependencies = [
  "notify 8.2.2",
  "serde_json",
  "tempfile",
+ "zip",
 ]
 
 [[package]]

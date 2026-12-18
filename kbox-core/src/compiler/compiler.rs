@@ -1,10 +1,11 @@
 use super::diagnostics::CompilerDiagnostic;
 use super::env::CompilerEnvironment;
 use super::js::{JsOutput, compile_js};
+use super::jvm::{JvmOutput, compile_jvm};
 use super::target::CompilerTarget;
 use super::wasm::{WasmTarget, compile_wasm};
 use crate::program::{SavedProgram, topo_sort_program};
-use anyhow::{Error, anyhow};
+use anyhow::Error;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -15,7 +16,7 @@ use std::path::{Path, PathBuf};
 /// [`PhaseReport`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Ord, PartialOrd)]
 pub enum CompilerPhase {
-    /// Every module to a `.klib` — the first phase of every pipeline.
+    /// Every module to a `.klib` — the first phase of the JS and Wasm pipelines.
     Klib,
     /// `.klib` to JavaScript — the last phase of the Kotlin/JS pipeline.
     Js,
@@ -23,6 +24,8 @@ pub enum CompilerPhase {
     WasmJs,
     /// `.klib` to Wasm for WASI.
     WasmWasi,
+    /// Sources to JVM jars — the single phase of the Kotlin/JVM pipeline.
+    Jvm,
 }
 
 impl fmt::Display for CompilerPhase {
@@ -32,6 +35,7 @@ impl fmt::Display for CompilerPhase {
             CompilerPhase::Js => "js",
             CompilerPhase::WasmJs => "wasm-js",
             CompilerPhase::WasmWasi => "wasm-wasi",
+            CompilerPhase::Jvm => "jvm",
         })
     }
 }
@@ -58,6 +62,7 @@ pub struct CompilerExecutionResponse {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OutputProgram {
     Js(JsOutput),
+    Jvm(JvmOutput),
 }
 
 /// What the compiler said about each module in one phase, in compile order.
@@ -120,15 +125,15 @@ pub fn compile(
             out_dir,
             custom_args,
         ),
-        CompilerTarget::Jvm => Err(anyhow!("Kotlin/JVM is not supported at the moment.")),
+        CompilerTarget::Jvm => compile_jvm(executor, env, snippet, out_dir, custom_args),
     }
 }
 
 /// Compiles each module after the modules it depends on, stopping after the first failure.
 ///
 /// `compile_module` gets a module's name, its deps and its sources. The deps are
-/// `global_deps` (files every module compiles against, such as the stdlib), then the
-/// `outputs` of the modules it depends on.
+/// `global_deps` (files every module compiles against: the stdlib for JS and Wasm, none for
+/// the JVM, which adds its stdlib itself), then the `outputs` of the modules it depends on.
 ///
 /// Returns the responses in compile order.
 ///
