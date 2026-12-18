@@ -1,6 +1,9 @@
 # Changelog
 ## [Unreleased]
 
+### Added
+- compile: Kotlin/JVM target on Kotlin 2.0.0+, compiled to per-module jars and run with `java` (#34)
+
 ### Changed
 - ui: Bump the vendored gpui-kit to v1.0.0: closing the last file tab empties
 the center as before, side docks now pin their last panel, and middle-click
