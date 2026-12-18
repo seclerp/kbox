@@ -41,6 +41,9 @@ brew upgrade seclerp/tap/kbox
 
 ### Windows
 
+> [!WARNING]
+> The winget package may still be waiting for moderation. If `winget` can't find it, download `kbox.exe` from [GitHub Releases](https://github.com/seclerp/kbox/releases) instead.
+
 ```
 winget install seclerp.kbox
 ```
