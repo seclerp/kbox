@@ -234,7 +234,6 @@ impl From<CompileResult> for CompilerExecutionResponse {
                 .collect(),
             stdout: result.stdout,
             time_ms: i64::from(result.time_ms),
-            artifact: None,
         }
     }
 }

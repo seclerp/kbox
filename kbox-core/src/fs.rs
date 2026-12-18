@@ -1,6 +1,6 @@
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use std::{fs, io};
+use std::{env, fs, io};
 
 use anyhow::{Error, anyhow};
 
@@ -99,6 +99,29 @@ pub fn prepare_dirs(directories: &[&Path]) -> Result<(), Error> {
 pub fn path_to_str(path: &Path) -> Result<&str, Error> {
     path.to_str()
         .ok_or_else(|| anyhow!("Path is not valid UTF-8: {}", path.display()))
+}
+
+/// `paths` as UTF-8 strings, one compiler argument each.
+///
+/// # Errors
+///
+/// Returns an error when a path is not valid UTF-8.
+pub fn path_args(paths: &[PathBuf]) -> Result<Vec<String>, Error> {
+    paths
+        .iter()
+        .map(|path| path_to_str(path).map(str::to_string))
+        .collect()
+}
+
+/// `paths` joined with the platform's path-list separator, as one UTF-8 compiler argument.
+///
+/// # Errors
+///
+/// Returns an error when a path contains the separator or is not valid UTF-8.
+pub fn join_path_list(paths: &[PathBuf]) -> Result<String, Error> {
+    env::join_paths(paths)?
+        .into_string()
+        .map_err(|bad| anyhow!("path is not valid UTF-8: {bad:?}"))
 }
 
 /// Canonicalizes `path` without the `\\?\` verbatim prefix Windows adds.

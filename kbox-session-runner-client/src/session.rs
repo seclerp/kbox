@@ -345,7 +345,7 @@ impl CompilerExecutor for CompilerSession {
 mod tests {
     use super::*;
     use crate::wire::WireSeverity;
-    use kbox_core::compiler::{CompilerTarget, DiagnosticSeverity, compile_js};
+    use kbox_core::compiler::{CompilerTarget, DiagnosticSeverity, OutputProgram, compile_js};
     use std::collections::BTreeMap;
     use std::process::Command;
     use std::sync::{Arc, Mutex};
@@ -694,25 +694,26 @@ mod tests {
         let started = Instant::now();
         let mut session = CompilerSession::start_with_log(&env, &log_dir.path().join("runner.log"))
             .expect("start");
-        let response = compile_js(
+        let result = compile_js(
             &mut session,
             &env,
-            "fun main() {}".to_string(),
+            "fun main() {}",
             out.path(),
             &BTreeMap::new(),
         )
         .expect("pipeline");
         eprintln!("Run wall time: {:?}", started.elapsed());
 
-        assert_eq!(
-            response.phases[0].modules_response["main"].exit_code, 0,
+        assert!(
+            result.reports.iter().all(|report| !report.failed()),
             "{:?}",
-            response.phases
+            result.reports
         );
-        let js = &response.phases[1].modules_response["main"];
-        assert_eq!(js.exit_code, 0, "{js:?}");
         // Without `-Xes-modules` among the args the compiler emits `main.js`, not `main.mjs`.
-        assert!(out.path().join("build/js/main.js").exists(), "{js:?}");
+        let Some(OutputProgram::Js(js)) = result.output else {
+            panic!("no JS output: {:?}", result.output);
+        };
+        assert!(js.entry.ends_with("build/js/main.js"), "{js:?}");
 
         let status = session.close().expect("close");
         assert!(status.success(), "{status}");

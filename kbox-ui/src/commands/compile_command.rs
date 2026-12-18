@@ -5,10 +5,7 @@ use crate::model::session::{CompileCancel, SessionKind};
 use anyhow::{Error, anyhow};
 use async_trait::async_trait;
 use gpui_kit::{AppContext, AsyncApp, Context, Entity};
-use kbox_core::compiler::wasm::{WasmTarget, compile_wasm};
-use kbox_core::{
-    CompilerExecutionResponse, CompilerPhase, CompilerTarget, PipelineResponse, compile_js,
-};
+use kbox_core::{CompilationResult, CompilerExecutionResponse, CompilerPhase, OutputProgram};
 use kbox_session_runner_client::session::{CompilerSession, RunnerError};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -38,7 +35,7 @@ impl Command for CompileCommand {
 }
 
 pub(super) enum CompileOutcome {
-    Succeeded(PathBuf),
+    Succeeded(OutputProgram),
     Failed,
     Stopped,
 }
@@ -58,28 +55,24 @@ pub(super) async fn compile_snippet(
     cx.update(AppState::refresh_compilers).await;
 
     match run_pipeline(code, args, cancel.clone(), &logs, cx).await {
-        Ok(Some((pipeline, output_dir))) if !cancel.is_cancelled() => {
+        Ok(Some((compiled, output_dir))) if !cancel.is_cancelled() => {
             logs.update(cx, |logs, cx| {
-                for phase in &pipeline.phases {
-                    for (module, module_result) in &phase.modules_response {
+                for report in &compiled.reports {
+                    for (module, response) in &report.modules {
                         report_response(
                             logs,
-                            module_result,
-                            &format!("{module}:{}", phase.name),
+                            response,
+                            &format!("{module}:{}", report.phase),
                             &output_dir,
                             cx,
                         );
                     }
                 }
             });
-            match runnable_artifact(pipeline, &output_dir) {
-                Ok(Some(artifact)) => Ok(CompileOutcome::Succeeded(artifact)),
-                Ok(None) => Ok(CompileOutcome::Failed),
-                Err(error) => {
-                    logs.update(cx, |logs, cx| logs.error(error.to_string(), cx));
-                    Err(error)
-                }
-            }
+            Ok(match compiled.output {
+                Some(output) => CompileOutcome::Succeeded(output),
+                None => CompileOutcome::Failed,
+            })
         }
         Ok(_) => Ok(report_stopped(&logs, cx)),
         Err(error)
@@ -104,7 +97,7 @@ async fn run_pipeline(
     cancel: Arc<CompileCancel>,
     logs: &Entity<LogModel>,
     cx: &mut AsyncApp,
-) -> Result<Option<(PipelineResponse, PathBuf)>, Error> {
+) -> Result<Option<(CompilationResult, PathBuf)>, Error> {
     if cancel.is_cancelled() {
         return Ok(None);
     }
@@ -135,66 +128,25 @@ async fn run_pipeline(
         if cancel.is_cancelled() {
             return Ok(None);
         }
+        let target = target.ok_or_else(|| anyhow!("Please select the compiler target."))?;
         let mut session = CompilerSession::start(&environment)?;
         cancel.attach(session.kill_handle());
-        let result = match target {
-            Some(CompilerTarget::Js) => {
-                compile_js(&mut session, &environment, code, &output_dir, &args)
-            }
-            None => return Err(anyhow!("Please select the compiler target.")),
-            Some(CompilerTarget::WasmJs) => compile_wasm(
-                &mut session,
-                &environment,
-                WasmTarget::WasmJs,
-                code,
-                &output_dir,
-                &args,
-            ),
-            Some(CompilerTarget::WasmWasi) => compile_wasm(
-                &mut session,
-                &environment,
-                WasmTarget::WasmWasi,
-                code,
-                &output_dir,
-                &args,
-            ),
-            Some(CompilerTarget::Jvm) => {
-                return Err(anyhow!("Kotlin/JVM is not supported at the moment."));
-            }
-        };
+        let result = kbox_core::compile(
+            target,
+            &mut session,
+            &environment,
+            &code,
+            &output_dir,
+            &args,
+        );
         let closed = session.close();
-        let pipeline = result?;
+        let compiled = result?;
         if let Err(error) = closed {
             log::warn!("failed to close the compiler session: {error}");
         }
-        Ok(Some((pipeline, output_dir)))
+        Ok(Some((compiled, output_dir)))
     })
     .await
-}
-
-/// The file to run after `pipeline`: `None` when a phase failed (its diagnostics are already
-/// logged), an error when codegen succeeded but left no `main.mjs` or `main.js` behind.
-fn runnable_artifact(
-    pipeline: PipelineResponse,
-    output_dir: &Path,
-) -> Result<Option<PathBuf>, Error> {
-    let Some(codegen) = pipeline
-        .phases
-        .last()
-        .filter(|phase| phase.name != CompilerPhase::Klib)
-        .and_then(|phase| phase.modules_response.values().next())
-    else {
-        return Ok(None);
-    };
-    if codegen.exit_code != 0 {
-        return Ok(None);
-    }
-    codegen.artifact.clone().map(Some).ok_or_else(|| {
-        anyhow!(
-            "Compilation did not produce main.mjs or main.js in '{}'.",
-            output_dir.join("build").display()
-        )
-    })
 }
 
 fn report_stopped(logs: &Entity<LogModel>, cx: &mut AsyncApp) -> CompileOutcome {
@@ -233,20 +185,17 @@ fn allocate_dir() -> Result<PathBuf, Error> {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use super::{CompileCommand, runnable_artifact};
+    use super::CompileCommand;
     use crate::AppState;
     use crate::commands::Command;
     use crate::model::log::{LogEntry, LogEvent, LogLevel};
     use crate::model::session::{SessionEvent, SessionStage, SessionState};
     use crate::test_support::{init_app_state, init_app_state_in, install_fake_release};
     use gpui_kit::TestAppContext;
-    use kbox_core::{
-        CompilerExecutionResponse, CompilerPhase, CompilerTarget, PipelinePhaseResponse,
-        PipelineResponse,
-    };
+    use kbox_core::CompilerTarget;
     use std::cell::RefCell;
-    use std::collections::{BTreeMap, HashMap};
-    use std::path::{Path, PathBuf};
+    use std::collections::BTreeMap;
+    use std::path::PathBuf;
     use std::rc::Rc;
 
     fn run_compile(
@@ -424,85 +373,11 @@ pub(super) mod tests {
         );
     }
 
-    /// Real end-to-end run; needs a Kotlin dist, so it is gated on `KOTLINC_SOURCES`.
-    #[test]
-    fn runnable_artifact_is_none_after_a_failed_phase() {
-        let failed_klib = PipelineResponse {
-            phases: vec![phase_response(
-                CompilerPhase::Klib,
-                "main",
-                response(1, None),
-            )],
-        };
-        assert_eq!(
-            runnable_artifact(failed_klib, Path::new("/out")).unwrap(),
-            None
-        );
-
-        let failed_codegen = PipelineResponse {
-            phases: vec![phase_response(CompilerPhase::Js, "main", response(1, None))],
-        };
-        assert_eq!(
-            runnable_artifact(failed_codegen, Path::new("/out")).unwrap(),
-            None
-        );
-    }
-
-    #[test]
-    fn runnable_artifact_is_the_codegen_entry_file() {
-        let entry = PathBuf::from("/out/build/js/main.mjs");
-        let pipeline = PipelineResponse {
-            phases: vec![phase_response(
-                CompilerPhase::Js,
-                "main",
-                response(0, Some(entry.clone())),
-            )],
-        };
-        assert_eq!(
-            runnable_artifact(pipeline, Path::new("/out")).unwrap(),
-            Some(entry)
-        );
-    }
-
-    #[test]
-    fn successful_codegen_without_an_entry_file_is_an_error() {
-        let pipeline = PipelineResponse {
-            phases: vec![phase_response(CompilerPhase::Js, "main", response(0, None))],
-        };
-        let error = runnable_artifact(pipeline, Path::new("/out")).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("did not produce main.mjs or main.js")
-        );
-    }
-
-    /// A phase response with a single module result.
-    fn phase_response(
-        name: CompilerPhase,
-        module: &str,
-        response: CompilerExecutionResponse,
-    ) -> PipelinePhaseResponse {
-        PipelinePhaseResponse {
-            name,
-            modules_response: HashMap::from([(module.to_string(), response)]),
-        }
-    }
-
-    fn response(exit_code: i32, artifact: Option<PathBuf>) -> CompilerExecutionResponse {
-        CompilerExecutionResponse {
-            exit_code,
-            diagnostics: vec![],
-            stdout: String::new(),
-            time_ms: 0,
-            artifact,
-        }
-    }
-
     /// Compiles `fun main() {}` for `target` with the dist at `KOTLINC_SOURCES` and returns the
     /// output dir, or `None` when the variable is unset or the dist lacks the target's stdlib.
     fn compile_with_real_kotlinc(
         target: CompilerTarget,
+        code: &str,
         cx: &mut TestAppContext,
     ) -> Option<PathBuf> {
         let sources = PathBuf::from(std::env::var_os(kbox_core::env::KOTLINC_SOURCES)?);
@@ -521,7 +396,13 @@ pub(super) mod tests {
             compiler.update(cx, |compiler, cx| compiler.activate_target(target, cx));
         });
 
-        let (result, entries) = execute_compile(cx);
+        let (result, entries) = execute_with_logs(
+            CompileCommand {
+                code: code.to_string(),
+                args: BTreeMap::new(),
+            },
+            cx,
+        );
 
         result.expect("compilation should succeed");
         let output = entries
@@ -534,7 +415,8 @@ pub(super) mod tests {
 
     #[gpui_kit::test]
     fn compiles_a_wasm_js_snippet_with_a_real_kotlinc(cx: &mut TestAppContext) {
-        if let Some(output) = compile_with_real_kotlinc(CompilerTarget::WasmJs, cx) {
+        if let Some(output) = compile_with_real_kotlinc(CompilerTarget::WasmJs, "fun main() {}", cx)
+        {
             assert!(output.join("build/wasm/main.mjs").is_file());
             assert!(output.join("build/wasm/main.wasm").is_file());
         }
@@ -542,7 +424,9 @@ pub(super) mod tests {
 
     #[gpui_kit::test]
     fn compiles_a_wasm_wasi_snippet_with_a_real_kotlinc(cx: &mut TestAppContext) {
-        if let Some(output) = compile_with_real_kotlinc(CompilerTarget::WasmWasi, cx) {
+        if let Some(output) =
+            compile_with_real_kotlinc(CompilerTarget::WasmWasi, "fun main() {}", cx)
+        {
             assert!(output.join("build/wasm/main.wasm").is_file());
         }
     }
