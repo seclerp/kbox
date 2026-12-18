@@ -5,6 +5,7 @@
 //! by the pipe while the JVM boots. [`CompilerSession::close`] drops stdin, which makes the
 //! runner exit, and waits for it. Dropping the session instead kills the runner.
 
+use crate::java::{MIN_RUNNER_JAVA_MAJOR, runner_java_path, too_old_java};
 use crate::process::{read_log_tail, resolve_binary};
 use crate::wire::{Compile, CompileParams, ReplyEnvelope, RequestEnvelope, RunnerMethod};
 use kbox_core::CompilerEnvironment;
@@ -37,6 +38,8 @@ pub enum RunnerError {
     Protocol { reason: String, log_tail: String },
     /// The runner replied with an `error` reply: it couldn't run the step.
     Failed { message: String },
+    /// The Java runtime that would start the runner is older than the runner classes need.
+    UnsupportedJava { java: PathBuf, version: String },
 }
 
 impl fmt::Display for RunnerError {
@@ -53,6 +56,13 @@ impl fmt::Display for RunnerError {
                 "The compiler runner sent an invalid reply: {reason}. Runner log:\n{log_tail}"
             ),
             Self::Failed { message } => write!(f, "The compiler runner failed: {message}"),
+            Self::UnsupportedJava { java, version } => write!(
+                f,
+                "The compiler runner requires Java {MIN_RUNNER_JAVA_MAJOR} or newer, but {} is \
+                 Java {version}. Install Java {MIN_RUNNER_JAVA_MAJOR} or newer and set JAVA_HOME to \
+                 its installation directory, or put its bin directory before the current Java on PATH.",
+                java.display()
+            ),
         }
     }
 }
@@ -61,7 +71,10 @@ impl std::error::Error for RunnerError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Spawn(error) | Self::Io(error) => Some(error),
-            Self::Exited { .. } | Self::Protocol { .. } | Self::Failed { .. } => None,
+            Self::Exited { .. }
+            | Self::Protocol { .. }
+            | Self::Failed { .. }
+            | Self::UnsupportedJava { .. } => None,
         }
     }
 }
@@ -257,6 +270,12 @@ impl CompilerSession {
 
     fn start_with_log(env: &CompilerEnvironment, log_path: &Path) -> Result<Self, RunnerError> {
         let binary = resolve_binary().map_err(RunnerError::Spawn)?;
+        if let Some(runtime) = too_old_java(&runner_java_path()) {
+            return Err(RunnerError::UnsupportedJava {
+                java: runtime.path,
+                version: runtime.version,
+            });
+        }
         let classpath = std::env::join_paths(env.jar_files()).map_err(|error| {
             RunnerError::Spawn(io::Error::new(io::ErrorKind::InvalidInput, error))
         })?;
@@ -596,6 +615,21 @@ mod tests {
             message: "boom".to_string(),
         });
         assert_eq!(error.to_string(), "The compiler runner failed: boom");
+    }
+
+    #[test]
+    fn unsupported_java_error_names_the_runtime_and_how_to_fix_it() {
+        let error = RunnerError::UnsupportedJava {
+            java: PathBuf::from("/opt/jdk-17/bin/java"),
+            version: "17.0.12".to_string(),
+        };
+
+        let message = error.to_string();
+
+        assert!(message.contains("/opt/jdk-17/bin/java"), "{message}");
+        assert!(message.contains("17.0.12"), "{message}");
+        assert!(message.contains("Java 21"), "{message}");
+        assert!(message.contains("JAVA_HOME"), "{message}");
     }
 
     #[test]

@@ -8,6 +8,7 @@ closes a tab without the fork patch (#50)
 
 ### Fixed
 - compile: Do not pass -Xir-produce-klib-file to Kotlin 2.4.21 and newer (#31)
+- compile: Report a clear error when the runner's Java is older than Java 21 (#53 by @Beehtrix)
 
 ## [0.2.0] - 2026-12-16
 

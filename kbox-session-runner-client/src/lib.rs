@@ -2,6 +2,7 @@
 //! it over stdin/stdout JSON lines.
 
 pub mod args_reader;
+mod java;
 mod process;
 pub mod session;
 pub mod wire;
