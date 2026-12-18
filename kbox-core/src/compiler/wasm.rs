@@ -329,6 +329,7 @@ mod tests {
             PathBuf::from("/kotlinc/lib/kotlin-stdlib-js.klib"),
             PathBuf::from("/kotlinc/lib/kotlin-stdlib-wasm-js.klib"),
             PathBuf::from("/kotlinc/lib/kotlin-stdlib-wasm-wasi.klib"),
+            PathBuf::from("/kotlinc/lib/kotlin-stdlib.jar"),
         )
     }
 

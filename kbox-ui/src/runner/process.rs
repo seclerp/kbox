@@ -266,18 +266,40 @@ impl AnsiStripper {
     }
 }
 
-/// Test helpers for the runners: waiting on output channels.
+/// Test helpers for the runners: waiting on output channels, writing fixture jars.
 #[cfg(test)]
 pub(super) mod test_support {
+    use std::io::Write as _;
+    use std::path::{Path, PathBuf};
     use std::thread;
     use std::time::{Duration, Instant};
 
     use async_channel::{Receiver, TryRecvError};
+    use zip::ZipWriter;
+    use zip::write::SimpleFileOptions;
 
     use crate::runner::RunOutput;
 
     /// How long to wait for one output event before giving up.
     const TIMEOUT: Duration = Duration::from_secs(20);
+
+    /// Writes a jar with a `Main-Class: <main_class>` manifest, or without the attribute.
+    pub(in crate::runner) fn manifest_jar(dir: &Path, main_class: Option<&str>) -> PathBuf {
+        let jar = dir.join("main.jar");
+        let manifest = main_class.map_or_else(
+            || "Manifest-Version: 1.0\n".to_string(),
+            |class| format!("Manifest-Version: 1.0\nMain-Class: {class}\n"),
+        );
+        let mut writer = ZipWriter::new(std::fs::File::create(&jar).expect("create jar"));
+        writer
+            .start_file("META-INF/MANIFEST.MF", SimpleFileOptions::default())
+            .expect("start manifest entry");
+        writer
+            .write_all(manifest.as_bytes())
+            .expect("write manifest");
+        writer.finish().expect("finish jar");
+        jar
+    }
 
     pub(in crate::runner) fn next_output(rx: &Receiver<RunOutput>) -> RunOutput {
         let deadline = Instant::now() + TIMEOUT;

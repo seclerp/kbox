@@ -15,6 +15,7 @@ use crate::model::session::SessionState;
 
 /// The targets the selector offers, in menu order. Grows as kbox learns more targets.
 const TARGETS: &[CompilerTarget] = &[
+    CompilerTarget::Jvm,
     CompilerTarget::Js,
     CompilerTarget::WasmJs,
     CompilerTarget::WasmWasi,
@@ -218,6 +219,11 @@ mod tests {
     #[test]
     fn display_name_of_js_target_is_uppercase() {
         assert_eq!(target_display_name(CompilerTarget::Js).as_ref(), "JS");
+    }
+
+    #[test]
+    fn display_name_of_jvm_target_is_uppercase() {
+        assert_eq!(target_display_name(CompilerTarget::Jvm).as_ref(), "JVM");
     }
 
     #[test]
