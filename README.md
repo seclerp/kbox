@@ -14,18 +14,15 @@
 
 ## Features
 
-- Edit snippets with more than one file or module using `// FILE:` and `// MODULE:` from the Kotlin compiler test format.
-- Switch between downloaded Kotlin compiler releases and a [local compiler build](#environment).
-- Set compiler arguments. Flag suggestions come from the selected compiler.
-- Read compiler diagnostics and browse JavaScript, Wasm, KLibs, and source files in the output tree.
-- Run the compiled program with Node.js, for both JS and Wasm targets.
-
-> [!NOTE]
-> Supported targets: Kotlin/JS, Kotlin/Wasm (JS), and Kotlin/Wasm (WASI). See [Limitations](#limitations) for the supported compiler versions.
+- Compile and run Kotlin snippets for the JVM, JS, and Wasm (JS and WASI) targets.
+- Multi-file, multi-module snippets with `// FILE:` and `// MODULE:` from the Kotlin compiler test format.
+- Pick a released Kotlin compiler or a [local build](#environment).
+- Set compiler arguments per pipeline stage, with flag suggestions from the selected compiler.
+- Read diagnostics and browse everything the compiler wrote: sources, jars, klibs, JavaScript, Wasm.
 
 ## Installation
 
-kbox needs Java 21 to run its Kotlin compiler runner. Node.js is optional and only needed to run compiled programs (JS and Wasm).
+kbox needs Java 21. Node.js is optional and only needed to run programs compiled for the JS and Wasm targets.
 
 ### macOS
 
@@ -58,37 +55,19 @@ winget upgrade seclerp.kbox
 
 ### Linux
 
-Use the pre-built x86_64 binaries from [GitHub Releases](https://github.com/seclerp/kbox/releases). See [Raw binaries](#raw-binaries) below.
-
-### Raw binaries
-
-Every [GitHub Release](https://github.com/seclerp/kbox/releases) has pre-built archives for Linux x86_64, macOS (Apple Silicon and Intel), and Windows x86_64:
-
-- **macOS**: unzip and drag `kbox.app` to `/Applications`. The app is not notarized, so the first launch needs a right-click → **Open** (or run `xattr -dr com.apple.quarantine /Applications/kbox.app` once).
-- **Windows**: extract and run `kbox.exe`.
-- **Linux**: extract and run `./kbox`.
+kbox isn't packaged for Linux yet: download a pre-built archive from [GitHub Releases](https://github.com/seclerp/kbox/releases) and run `./kbox`. The same releases ship `kbox.app` for macOS (not notarized — right-click → **Open** on the first launch) and `kbox.exe` for Windows.
 
 ## Usage
-
-### Running `kbox`
-
-Simply execute `kbox`:
 
 ```
 kbox
 ```
 
-Or, if you have a local Kotlin repo with `dist/` built via `./gradlew dist`:
-
-```
-kbox --kotlinc-sources /path/to/kotlin
-```
-
-This adds a `local` compiler to the compiler list.
+To use a compiler built from your Kotlin checkout (`./gradlew dist`), start kbox with `--kotlinc-sources /path/to/kotlin`.
 
 ### Writing snippets
 
-Snippets use the directive format from the Kotlin compiler test data, so one editor buffer can hold multiple files and modules. A single file needs no directives:
+One buffer holds the whole program. A single file needs no directives:
 
 ```kotlin
 fun main() {
@@ -96,7 +75,7 @@ fun main() {
 }
 ```
 
-Use `// FILE:` to split the snippet into two files in the same module. Files in one module see each other:
+`// FILE:` splits the buffer into files of one module; files in a module see each other:
 
 ```kotlin
 // FILE: Greeting.kt
@@ -108,7 +87,7 @@ fun main() {
 }
 ```
 
-Use `// MODULE:` to put the files in separate modules. `app(library)` means `app` depends on `library`:
+`// MODULE:` puts files into separate modules. `app(library)` means `app` depends on `library`:
 
 ```kotlin
 // MODULE: library
@@ -122,63 +101,49 @@ fun main() {
 }
 ```
 
-### Compiling and executing
+### Compiling and running
 
-In the toolbar, select a target, a released compiler or a [local build from your Kotlin checkout](#environment), then:
+Select a target and a compiler in the toolbar, then:
 
-- **Compile**: builds the snippet without running it.
-- **Compile and Run**: builds and runs the program; the console shows stdout, stderr, and the exit status. All three examples above print `Hello`.
-- **Settings gear**: opens the compiler arguments popover: one editor per pipeline stage of the selected target. Flag suggestions come from the selected compiler.
+- **Compile** builds the snippet.
+- **Compile and Run** builds it and runs it; the Run panel shows stdout, stderr, and the exit status.
+- The **Settings gear** edits compiler arguments, one editor per pipeline stage of the selected target.
 
 ### Output
 
-The **Outputs** panel shows a tree of the files the compiler wrote to the run's output directory:
-
-- `sources/`: the snippet's source files, split per `// FILE:` and `// MODULE:`. They are the sources that were fed to the compiler.
-- `build/klib/`: one `<module>.klib` per module, produced by the KLIB (first) stage.
-- `build/js/` (JS target): generated JavaScript, produced by the codegen (second) stage. The entry file is `main.mjs` (or `main.js`).
-- `build/wasm/` (Wasm targets): the `.wasm` binary and its JavaScript loader, produced by the codegen (second) stage. The entry file is `main.mjs` (or `main.js`).
-
-The Log panel lists logs and diagnostics, also includes the output directory path. The Run panel includes the program output, when applicable.
+The **Outputs** panel shows what the compiler wrote: the snippet's `sources/` and the artifacts under `build/` — a `<module>.jar` per module for the JVM target, `<module>.klib` and the generated entry file for the others. The **Log** panel lists diagnostics and the output directory path.
 
 ## Limitations
 
-Currently, only such compilation targets are supported:
+Each target needs a recent-enough compiler release:
 
-| Target | Version range | Notes |
-|---|---|---|
-| JS | 2.0.0+ | |
-| Wasm-JS | 2.4.0+ | Earlier compiler distributions don't ship `kotlin-stdlib-wasm-js.klib` |
-| Wasm-Wasi | 2.4.20+ | Earlier compiler distributions don't ship `kotlin-stdlib-wasm-wasi.klib` |
+| Target | Minimum Kotlin version |
+|---|---|
+| JVM | 2.0.0 |
+| JS | 2.0.0 |
+| Wasm (JS) | 2.4.0 |
+| Wasm (WASI) | 2.4.20 |
 
-The Kotlin standard library is always bundled, including for the JVM target. There is currently no way to opt out.
+The Kotlin standard library is always included; there is currently no way to opt out.
 
 > [!WARNING]
-> kbox has no security layer or sandboxing, so you're responsible for reviewing code snippets before compiling and running them. kbox does basic input validation but can't guarantee that an arbitrary code snippet executes safely.
+> kbox has no security layer or sandboxing, so you're responsible for reviewing code snippets before compiling and running them.
 
 ## Environment
 
-kbox uses Java 21 to start its bundled Kotlin compiler runner. Node.js is needed only when running compiled programs (JS and Wasm); by default kbox looks for `node` on `PATH`.
+- `KOTLINC_SOURCES`: path to a Kotlin checkout with a built compiler distribution in `dist/`; kbox adds it to the version selector. The `--kotlinc-sources` flag overrides it.
+- `KBOX_COMPILERS_DIR`: directory for downloaded compiler releases. Defaults to kbox's user data directory.
+- `KBOX_JAVA`: Java executable that runs compiled JVM programs. Defaults to the Java that runs the compiler: `$JAVA_HOME/bin/java`, else `java` on `PATH`.
+- `KBOX_NODE`: Node.js executable that runs compiled JS and Wasm programs. Defaults to `node` on `PATH`.
+- `KBOX_SESSION_RUNNER_BIN`: path to a custom compiler runner executable. `KBOX_SESSION_RUNNER_PATH` is an alias.
+- `KBOX_LOG` and `KBOX_SESSION_RUNNER_LOG`: move the log files elsewhere.
+- `RUST_LOG`: kbox's own verbosity, `info` by default.
 
-- `KBOX_NODE`: Path to the Node.js executable.
-- `KBOX_COMPILERS_DIR`: Directory for downloaded compiler releases. Defaults to kbox's user data directory.
-- `KBOX_SESSION_RUNNER_BIN`: Path to a custom compiler runner executable. `KBOX_SESSION_RUNNER_PATH` is an alias.
-- `KOTLINC_SOURCES`: Path to a Kotlin checkout with a built compiler distribution in `dist/`. kbox adds the local build to the version selector and selects it at startup. `--kotlinc-sources /path/to/kotlin` overrides the environment variable.
+## Logs
 
-## Logs and diagnostics
+kbox writes two log files to its user data directory (`~/.cache/kbox`, or `%USERPROFILE%\.cache\kbox` on Windows): `kbox.log` for kbox itself and `session-runner.log` for the compiler runner process.
 
-kbox writes two log files to its user data directory (`~/.cache/kbox` on Linux and macOS, `%USERPROFILE%\.cache\kbox` on Windows):
-
-- `kbox.log` — kbox itself: startup, recoverable failures (missing compilers, failed saves), and panic messages.
-- `session-runner.log` — output of the Kotlin compiler runner process.
-
-When reporting a bug, please attach both log files and add:
-
-- the kbox version, printed by `kbox --version`,
-- what you did, what you expected, and what happened instead,
-- the snippet and the compiler version, if the problem is a compile or run failure.
-
-Related environment variables: `KBOX_LOG` and `KBOX_SESSION_RUNNER_LOG` move the log files elsewhere, and `RUST_LOG` raises kbox's own verbosity (`info` by default; accepts `error`, `warn`, `info`, `debug`, `trace`).
+When reporting a bug, attach both, and add the kbox version (`kbox --version`), what you did and what happened, and — for a compile or run failure — the snippet and the compiler version.
 
 ## Contributing
 
