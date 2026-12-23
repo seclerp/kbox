@@ -19,6 +19,7 @@
 - Pick a released Kotlin compiler or a [local build](#environment).
 - Set compiler arguments per pipeline stage, with flag suggestions from the selected compiler.
 - Read diagnostics and browse everything the compiler wrote: sources, jars, klibs, JavaScript, Wasm.
+- Let AI agents do the same without a window, over [MCP](#use-with-ai-agents).
 
 ## Installation
 
@@ -116,6 +117,32 @@ Select a target and a compiler in the toolbar, then:
 
 The **Outputs** panel shows what the compiler wrote: the snippet's `sources/` and the artifacts under `build/` — a `<module>.jar` per module for the JVM target, `<module>.klib` and the generated entry file for the others. The **Log** panel lists diagnostics and the output directory path. ⌘-click (Ctrl-click on Windows and Linux) a diagnostic's `file:line:column` to jump to that place in the snippet. The **Source** editor underlines the same places; hover one to read its message. Editing the snippet clears them until the next compile.
 
+## Use with AI agents
+
+kbox installs a second command, `kbox-mcp`: an [MCP](https://modelcontextprotocol.io) server that compiles and runs Kotlin without opening a window. The [kbox skill](skills/kbox/SKILL.md) teaches agents to use it.
+
+1. Add the skill. This works for Claude Code, Codex, Junie, OpenCode, Pi and other agents that support [Agent Skills](https://agentskills.io):
+
+   ```
+   npx skills add seclerp/kbox
+   ```
+
+   Without `npx`, copy `skills/kbox` to `~/.claude/skills/` for Claude Code, or to `~/.agents/skills/` for the others.
+
+2. Register the server:
+
+   | Agent | How |
+   |---|---|
+   | Claude Code | `claude mcp add --scope user kbox -- kbox-mcp` |
+   | Codex | `codex mcp add kbox -- kbox-mcp` |
+   | OpenCode | `opencode mcp add kbox -- kbox-mcp` |
+   | Pi | `pi mcp add kbox -- kbox-mcp` |
+   | Junie | add `{ "mcpServers": { "kbox": { "command": "kbox-mcp" } } }` to `~/.junie/mcp/mcp.json` |
+
+3. Restart the agent and ask, for example: *"Run this snippet with Kotlin 2.4.21 and 2.5.0 and compare the output."*
+
+Agents can use released compilers or the path of a Kotlin checkout with a built `dist/`. When a release isn't installed, the agent asks you before downloading it; tell it up front if you don't mind. kbox never downloads a compiler unless the agent says you agreed.
+
 ## Limitations
 
 Each target needs a recent-enough compiler release:
@@ -130,7 +157,7 @@ Each target needs a recent-enough compiler release:
 The Kotlin standard library is always included; there is currently no way to opt out.
 
 > [!WARNING]
-> kbox has no security layer or sandboxing, so you're responsible for reviewing code snippets before compiling and running them.
+> kbox has no security layer or sandboxing, so you're responsible for reviewing code snippets before compiling and running them. This includes snippets that an AI agent runs through `kbox-mcp`.
 
 ## Environment
 
@@ -144,7 +171,7 @@ The Kotlin standard library is always included; there is currently no way to opt
 
 ## Logs
 
-kbox writes two log files to its user data directory (`~/.cache/kbox`, or `%USERPROFILE%\.cache\kbox` on Windows): `kbox.log` for kbox itself and `session-runner.log` for the compiler runner process.
+kbox writes two log files to its user data directory (`~/.cache/kbox`, or `%USERPROFILE%\.cache\kbox` on Windows): `kbox.log` for kbox and `kbox-mcp`, and `session-runner.log` for the compiler runner process.
 
 When reporting a bug, attach both, and add the kbox version (`kbox --version`), what you did and what happened, and — for a compile or run failure — the snippet and the compiler version.
 

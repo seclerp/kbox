@@ -41,6 +41,8 @@ On Linux, GPUI also requires system development libraries; see the [CI workflow]
 |---|---|
 | `kbox-desktop/` | Application entry point and `kbox` binary |
 | `kbox-ui/` | Desktop workbench |
+| `kbox-mcp/`, `skills/kbox/` | MCP server for AI agents and its skill |
+| `kbox-program-runner/` | Runs compiled programs |
 | `kbox-core/`, `kbox-compilers/` | Shared types and compiler management |
 | `kbox-session-runner-client/` | Rust client and compiler-runner protocol |
 | `kbox-session-runner/` | Kotlin/JVM compiler runner |

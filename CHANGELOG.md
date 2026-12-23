@@ -4,6 +4,10 @@
 ### Added
 - compile: Link Log diagnostics to their position in the snippet (#19)
 - ui: Show compiler diagnostics in the Source editor
+- mcp: Headless MCP server (`kbox-mcp`) and an agent skill to compile and run Kotlin from AI agents (#38)
+
+### Removed
+- cli: The `--headless` flag, which was reserved and never did anything
 
 ## [0.3.0] - 2026-12-18
 
