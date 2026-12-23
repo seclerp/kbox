@@ -3,11 +3,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::anyhow;
 use gpui_kit::{AppContext as _, AsyncApp, Context, EventEmitter, SharedString, Task, WeakEntity};
 use kbox_compilers::{
     CompilerStore, CompilersError, DownloadProgress, InstalledCompiler, ReleaseSource,
-    RemoteRelease, install_release,
+    RemoteRelease, install_release, resolve_environment,
 };
 use kbox_core::CompilerEnvironment;
 use kbox_core::{CompilerId, KotlinVersion};
@@ -419,23 +418,7 @@ impl CompilerCatalogModel {
 
     /// Resolves the compiler environment for a catalog entry.
     pub fn environment_for(&self, id: &CompilerId) -> Result<CompilerEnvironment, anyhow::Error> {
-        match id {
-            CompilerId::Local => {
-                let sources = self
-                    .local_sources
-                    .clone()
-                    .ok_or_else(|| anyhow!("Local Kotlin sources are not configured"))?;
-                CompilerEnvironment::from_sources(sources)
-            }
-            CompilerId::Release(version) => {
-                let installed = self
-                    .installed
-                    .iter()
-                    .find(|c| &c.version == version)
-                    .ok_or_else(|| anyhow!("Kotlin {version} is not installed"))?;
-                CompilerEnvironment::from_dist(installed.root.clone())
-            }
-        }
+        resolve_environment(id, self.local_sources.as_deref(), &self.installed)
     }
 }
 

@@ -1,13 +1,12 @@
 //! Owns the active compile or compile-and-run session and publishes its console transcript.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use gpui_kit::{AsyncApp, Context, EventEmitter, Task, WeakEntity};
 use kbox_core::OutputProgram;
 use kbox_program_runner::{RunControl, RunError, RunFn, RunOutput, Running};
-use kbox_session_runner_client::session::SessionKillHandle;
+use kbox_session_runner_client::session::CompileCancel;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionKind {
@@ -43,40 +42,6 @@ pub enum SessionEvent {
     ConsoleCleared,
     ConsoleOutput { stream: ConsoleStream, text: String },
     RunFailed { title: String, message: String },
-}
-
-/// Stops the compiler even if it wasn't yet started when Stop was pressed.
-#[derive(Default)]
-pub struct CompileCancel {
-    cancelled: AtomicBool,
-    killer: Mutex<Option<SessionKillHandle>>,
-}
-
-impl CompileCancel {
-    pub fn is_cancelled(&self) -> bool {
-        self.cancelled.load(Ordering::Acquire)
-    }
-
-    pub fn attach(&self, handle: SessionKillHandle) {
-        let mut killer = self.killer.lock().unwrap_or_else(PoisonError::into_inner);
-        if self.is_cancelled() {
-            handle.kill();
-        } else {
-            *killer = Some(handle);
-        }
-    }
-
-    fn cancel(&self) {
-        self.cancelled.store(true, Ordering::Release);
-        let handle = self
-            .killer
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        if let Some(handle) = handle {
-            handle.kill();
-        }
-    }
 }
 
 pub struct SessionModel {
@@ -314,6 +279,7 @@ mod tests {
     use std::cell::RefCell;
     use std::path::PathBuf;
     use std::rc::Rc;
+    use std::sync::Mutex;
 
     use async_channel::Sender;
     use gpui_kit::{Entity, Subscription, TestAppContext};

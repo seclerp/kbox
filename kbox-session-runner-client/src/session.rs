@@ -16,6 +16,7 @@ use std::fmt;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// Longest quote of an offending reply line in a [`RunnerError::Protocol`] reason.
@@ -245,6 +246,43 @@ impl SessionKillHandle {
     pub fn kill(&self) {
         if let Some(child) = lock_child(&self.child).as_mut() {
             let _ = child.kill();
+        }
+    }
+}
+
+/// Stops the compiler even if it wasn't yet started when Stop was pressed.
+#[derive(Debug, Default)]
+pub struct CompileCancel {
+    cancelled: AtomicBool,
+    killer: Mutex<Option<SessionKillHandle>>,
+}
+
+impl CompileCancel {
+    /// Whether [`Self::cancel`] was called.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+
+    /// Makes `handle` the runner to kill; kills it at once when already cancelled.
+    pub fn attach(&self, handle: SessionKillHandle) {
+        let mut killer = self.killer.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.is_cancelled() {
+            handle.kill();
+        } else {
+            *killer = Some(handle);
+        }
+    }
+
+    /// Kills the attached runner, or the one attached later.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+        let handle = self
+            .killer
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(handle) = handle {
+            handle.kill();
         }
     }
 }

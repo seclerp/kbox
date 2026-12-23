@@ -5,8 +5,10 @@ edition.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+log.workspace = true
 petgraph.workspace = true
 semver.workspace = true
+simplelog.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

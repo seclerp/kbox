@@ -1,7 +1,7 @@
 use super::Command;
 use crate::AppState;
 use crate::model::log::{LogModel, SnippetLink};
-use crate::model::session::{CompileCancel, SessionKind};
+use crate::model::session::SessionKind;
 use crate::source_editor::{Diagnostics, editor_diagnostics};
 use anyhow::{Error, anyhow};
 use async_trait::async_trait;
@@ -10,7 +10,7 @@ use kbox_core::{
     CompilationResult, CompilerDiagnostic, CompilerExecutionResponse, CompilerPhase, OutputProgram,
     SnippetMap,
 };
-use kbox_session_runner_client::session::{CompilerSession, RunnerError};
+use kbox_session_runner_client::session::{CompileCancel, CompilerSession, RunnerError};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
