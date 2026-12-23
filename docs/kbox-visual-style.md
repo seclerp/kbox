@@ -105,7 +105,7 @@ Syntax colours sit under `highlight.syntax`: `keyword` (and `boolean`), `functio
 
 - Source, file viewers, Log and Run are all Kit `Editor`s wrapped in `theme::code_text`: borderless, no padding, full height.
 - **Source:** Kotlin highlighting, line numbers, indent guides, 4-space soft tabs, no wrap.
-- **Diagnostics in Source:** after a compile, a wavy underline and a gutter bar on the first line, both in the severity colour (`highlight.error` / `warning` / `info`); a line with several shows the worst. Hovering the underline shows the message. Any edit clears them all.
+- **Diagnostics in Source:** after a compile, a wavy underline and a gutter bar on the first line, both in the severity colour (`highlight.error` / `warning` / `info`); a line with several shows the worst. Resting the pointer on the underline for 300 ms shows the message; it closes at once. Any edit clears them all.
 - **File viewers:** read-only, line numbers, no wrap, highlighting picked by extension (`mjs`/`cjs` → `js`).
 - **Log:** read-only, wraps, with a fixed `info:` / `warn:` / `err:` / `out:` column coloured `fg` / `warn` / `err` / `dim`. Diagnostics' `file:line:column`, URLs and paths are links. While ⌘ (Ctrl outside macOS) is held they show the hand cursor, and a click opens them; a diagnostic opens at its position in Source.
 - **Run:** wraps. Stdout is `fg`, stderr `err`, kbox's own lines `dim`. The user types input at the end, and Enter sends it.
