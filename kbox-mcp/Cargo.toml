@@ -1,0 +1,24 @@
+[package]
+name = "kbox-mcp"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-channel.workspace = true
+clap.workspace = true
+kbox-compilers.workspace = true
+kbox-core.workspace = true
+kbox-program-runner.workspace = true
+kbox-session-runner-client.workspace = true
+log.workspace = true
+rmcp = { workspace = true, features = ["macros", "server", "transport-io"] }
+schemars.workspace = true
+serde = { workspace = true, features = ["derive"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
+
+[dev-dependencies]
+rmcp = { workspace = true, features = ["client"] }
+serde_json.workspace = true
+zip.workspace = true

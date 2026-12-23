@@ -3,7 +3,6 @@
 mod ui;
 
 use std::path::PathBuf;
-use std::process::ExitCode;
 
 use clap::Parser;
 use kbox_core::env::KOTLINC_SOURCES;
@@ -22,13 +21,9 @@ struct Cli {
         help = "Path to the Kotlin monorepo root directory containing compiler sources/dist"
     )]
     kotlinc_sources: Option<PathBuf>,
-
-    /// Reserved: run a headless server for UI agents instead of opening a window (not implemented yet)
-    #[arg(long)]
-    headless: bool,
 }
 
-fn main() -> ExitCode {
+fn main() {
     #[cfg(windows)]
     windows_console::attach_for_cli_output();
 
@@ -37,15 +32,7 @@ fn main() -> ExitCode {
 
     let cli = Cli::parse();
 
-    if cli.headless {
-        eprintln!(
-            "error: `--headless` is reserved for a future headless server mode and is not implemented yet"
-        );
-        return ExitCode::from(2);
-    }
-
     ui::run(cli.kotlinc_sources);
-    ExitCode::SUCCESS
 }
 
 /// Console attachment for the Windows GUI-subsystem binary.
@@ -130,15 +117,7 @@ mod tests {
             std::env::remove_var(kbox_core::env::KOTLINC_SOURCES);
         }
         let cli = Cli::try_parse_from(["kbox"]).unwrap();
-        assert!(!cli.headless);
         assert_eq!(cli.kotlinc_sources, None);
-    }
-
-    #[test]
-    fn headless_flag_is_accepted() {
-        let _guard = ENV_LOCK.lock().unwrap();
-        let cli = Cli::try_parse_from(["kbox", "--headless"]).unwrap();
-        assert!(cli.headless);
     }
 
     #[test]

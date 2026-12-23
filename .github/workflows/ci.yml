@@ -84,6 +84,15 @@ jobs:
       - name: Run Clippy Lints
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
+      - name: Check that kbox-mcp does not depend on GPUI
+        # kbox-mcp must run without window-system libraries, e.g. in containers.
+        run: |
+          tree="$(cargo tree --locked -p kbox-mcp -e normal --prefix none)"
+          if grep '^gpui' <<< "$tree"; then
+            echo "::error::kbox-mcp must not depend on GPUI"
+            exit 1
+          fi
+
       - name: Install cargo-nextest
         uses: taiki-e/install-action@cargo-nextest
 
