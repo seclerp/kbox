@@ -1,5 +1,6 @@
 use crate::fs::{canonicalize, create_directory, prepare_dirs};
 use crate::preprocessor::{PreProcessedProgram, ProcessedItem, preprocess_code};
+use crate::snippet_map::SnippetMap;
 use anyhow::{Error, anyhow};
 use petgraph::algo::toposort;
 use petgraph::graph::{DiGraph, NodeIndex};
@@ -25,6 +26,8 @@ pub struct KotlinModule {
 pub struct KotlinFile {
     pub name: String,
     pub contents: String,
+    /// How many snippet lines precede the file's first line.
+    pub line_offset: usize,
 }
 
 impl KotlinProgram {
@@ -112,6 +115,7 @@ pub fn parse_program(snippet: &str) -> Result<KotlinProgram, Error> {
         current_module_files.push(KotlinFile {
             name: "main.kt".to_string(),
             contents: full_code,
+            line_offset: 0,
         });
     } else {
         let mut i = 0;
@@ -134,7 +138,7 @@ pub fn parse_program(snippet: &str) -> Result<KotlinProgram, Error> {
                     current_module_files = Vec::new();
                     current_module_deps = deps.clone();
                 }
-                ProcessedItem::FileDirective(name) => {
+                ProcessedItem::FileDirective { name, line } => {
                     let mut file_contents = String::new();
                     while i + 1 < items.len()
                         && let ProcessedItem::PlainText(text) = &items[i + 1]
@@ -145,6 +149,7 @@ pub fn parse_program(snippet: &str) -> Result<KotlinProgram, Error> {
                     current_module_files.push(KotlinFile {
                         name: name.clone(),
                         contents: file_contents,
+                        line_offset: line + 1,
                     });
                 }
                 ProcessedItem::PlainText(_) => {
@@ -214,7 +219,7 @@ fn validate_preprocess_items(program: &PreProcessedProgram) -> Result<(), Error>
         for item in program.items() {
             match item {
                 ProcessedItem::ModuleDirective(..) => seen_module_directive = true,
-                ProcessedItem::FileDirective(_) if !seen_module_directive => {
+                ProcessedItem::FileDirective { .. } if !seen_module_directive => {
                     return Err(anyhow!(
                         "In a multi-module program, FILE declarations must be preceded by a MODULE declaration"
                     ));
@@ -333,6 +338,16 @@ impl SavedProgram {
         self.sources.get(module).map_or(&[], Vec::as_slice)
     }
 
+    /// Where each saved source file sits in the snippet.
+    pub fn snippet_map(&self) -> SnippetMap {
+        self.program
+            .modules()
+            .iter()
+            .flat_map(|module| self.sources_of(&module.name).iter().zip(module.files()))
+            .map(|(path, file)| (path.clone(), file.name.clone(), file.line_offset))
+            .collect()
+    }
+
     /// Creates `<root>/build/<name>`, or empties it when it exists, and returns it.
     ///
     /// # Errors
@@ -433,6 +448,43 @@ mod tests {
                 ("a.kt".to_string(), String::new()),
                 ("b.kt".to_string(), "val x = 1\n".to_string()),
             ]
+        );
+    }
+
+    fn line_offsets_of(input: &str) -> Vec<(String, usize)> {
+        let program = parse(input).expect("input should parse");
+        program
+            .modules()
+            .iter()
+            .flat_map(KotlinModule::files)
+            .map(|file| (file.name.clone(), file.line_offset))
+            .collect()
+    }
+
+    #[test]
+    fn files_record_how_many_snippet_lines_precede_them() {
+        let offsets = |files: &[(&str, usize)]| -> Vec<(String, usize)> {
+            files.iter().map(|(n, o)| (n.to_string(), *o)).collect()
+        };
+
+        assert_eq!(
+            line_offsets_of("fun main() {}\n"),
+            offsets(&[("main.kt", 0)])
+        );
+        assert_eq!(
+            line_offsets_of("// FILE: a.kt\n// FILE: b.kt\nval x = 1\n\n// FILE: c.kt\nval y = 2"),
+            offsets(&[("a.kt", 1), ("b.kt", 2), ("c.kt", 5)]),
+            "an empty file still counts its directive"
+        );
+        assert_eq!(
+            line_offsets_of("// FILE: a.kt\r\nval x = 1\r\n// FILE: b.kt\r\nval y = 2\r\n"),
+            offsets(&[("a.kt", 1), ("b.kt", 3)])
+        );
+        assert_eq!(
+            line_offsets_of(
+                "// MODULE: utils\n// FILE: a.kt\nval x = 1\n// MODULE: main(utils)\n// FILE: b.kt\nfun main() {}\n"
+            ),
+            offsets(&[("a.kt", 2), ("b.kt", 5)])
         );
     }
 

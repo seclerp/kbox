@@ -106,7 +106,7 @@ Syntax colours sit under `highlight.syntax`: `keyword` (and `boolean`), `functio
 - Source, file viewers, Log and Run are all Kit `Editor`s wrapped in `theme::code_text`: borderless, no padding, full height.
 - **Source:** Kotlin highlighting, line numbers, indent guides, 4-space soft tabs, no wrap.
 - **File viewers:** read-only, line numbers, no wrap, highlighting picked by extension (`mjs`/`cjs` → `js`).
-- **Log:** read-only, wraps, with a fixed `info:` / `warn:` / `err:` / `out:` column coloured `fg` / `warn` / `err` / `dim`. ⌘-click opens a URL.
+- **Log:** read-only, wraps, with a fixed `info:` / `warn:` / `err:` / `out:` column coloured `fg` / `warn` / `err` / `dim`. Diagnostics' `file:line:column`, URLs and paths are links. While ⌘ (Ctrl outside macOS) is held they show the hand cursor, and a click opens them; a diagnostic opens at its position in Source.
 - **Run:** wraps. Stdout is `fg`, stderr `err`, kbox's own lines `dim`. The user types input at the end, and Enter sends it.
 
 ### 5.5 Status line
@@ -119,7 +119,7 @@ Syntax colours sit under `highlight.syntax`: `keyword` (and `boolean`), `functio
 
 ## 6. States and feedback
 
-- **Session:** Idle → Compiling → Running (Compile & Run only) → Idle. Compiling opens the bottom dock on Log, and Running switches it to Run. Only the user's own Compile or Compile & Run opens a panel; nothing else opens panels or moves focus.
+- **Session:** Idle → Compiling → Running (Compile & Run only) → Idle. Compiling opens the bottom dock on Log, and Running switches it to Run. Only the user's own Compile or Compile & Run opens a panel; nothing else opens panels or moves focus, except ⌘-clicking a diagnostic's link in Log, which focuses Source.
 - **Focus** is shown only by the panel title turning from `dim` to `fg` (and by the caret or selected row inside). Kit's focus ring is off, and nothing gets an outline.
 - **Hover:** `hover` fill on rows, Kit's own hover on buttons. **Selected** tree row: `selected`. **Disabled:** Kit's disabled style.
 - **Motion:** none. `theme::init` sets every Kit motion duration to zero.

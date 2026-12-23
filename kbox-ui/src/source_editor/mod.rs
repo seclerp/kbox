@@ -3,14 +3,15 @@ mod diagnostics;
 pub use diagnostics::Diagnostics;
 use gpui_kit::base::{dock::Panel as BasePanel, dock::PanelEvent, h_flex};
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _,
+    ActiveTheme as _, Icon, RopeExt as _, Sizable as _,
     button::{Button, ButtonVariants as _},
     dock::Panel,
     highlighter::Language,
-    input::{Editor, EditorState, TabSize},
+    input::{Editor, EditorState, Position, TabSize},
 };
 use gpui_kit::*;
 
+use crate::str_util::utf16_to_char_offset;
 use crate::theme;
 
 /// Fixed-tab marker (§5.2): `◆` in `acc`, 9 px at the default 16 px base size.
@@ -81,6 +82,24 @@ impl SourceEditorPanel {
         self.editor
             .update(cx, |editor, cx| editor.replace_all(TEMPLATE, window, cx));
         self.editor.focus_handle(cx).focus(window, cx);
+    }
+
+    /// Focuses the editor with the caret at `position`, scrolled into view.
+    ///
+    /// The column counts UTF-16 units. A position outside the current text moves to the nearest
+    /// one inside.
+    pub fn go_to(&mut self, position: Position, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |editor, cx| {
+            let text = editor.text();
+            let row = (position.line as usize).min(text.lines_len().saturating_sub(1));
+            let character =
+                utf16_to_char_offset(text.slice_line(row).chars(), position.character as usize);
+            let position = Position::new(
+                u32::try_from(row).unwrap_or(u32::MAX),
+                u32::try_from(character).unwrap_or(u32::MAX),
+            );
+            editor.set_cursor_position(position, window, cx);
+        });
     }
 
     /// Tab-title button that resets the source to the template while the
@@ -188,7 +207,7 @@ mod tests {
         input::{Position, Undo},
     };
     use gpui_kit::test::TestWindowExt as _;
-    use gpui_kit::{AppContext as _, TestAppContext, WindowOptions};
+    use gpui_kit::{AppContext as _, Focusable as _, TestAppContext, WindowOptions};
 
     use super::{SourceEditorPanel, TEMPLATE};
 
@@ -213,6 +232,42 @@ mod tests {
 
         let code = cx.read(|cx| source.read(cx).code(cx));
         assert_eq!(code, TEMPLATE);
+    }
+
+    #[gpui_kit::test]
+    fn go_to_focuses_the_compiler_position(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let code = "fun main() {\n  /* 😀 */ oops()\n}";
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| SourceEditorPanel::new(Some(code.to_string()), window, cx))
+            })
+        });
+        cx.run_until_parked();
+        let (window, source) = crate::test_support::ready(opening).expect("open test window");
+
+        for ((line, column), expected) in [
+            ((0, 4), (0, 4)),
+            // The emoji is two UTF-16 units but one editor column.
+            ((1, 11), (1, 10)),
+            ((1, 99), (1, 16)),
+            ((99, 0), (2, 0)),
+        ] {
+            cx.update_window(window, |_, window, cx| {
+                window.blur(cx);
+                source.update(cx, |source, cx| {
+                    source.go_to(Position::new(line, column), window, cx)
+                });
+                assert!(source.focus_handle(cx).is_focused(window));
+            })
+            .expect("update test window");
+            let position = cx.read(|cx| source.read(cx).editor.read(cx).cursor_position());
+            assert_eq!(
+                (position.line, position.character),
+                expected,
+                "{line}:{column}"
+            );
+        }
     }
 
     #[gpui_kit::test]

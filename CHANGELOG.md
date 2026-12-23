@@ -1,6 +1,9 @@
 # Changelog
 ## [Unreleased]
 
+### Added
+- compile: Link Log diagnostics to their position in the snippet (#19)
+
 ## [0.3.0] - 2026-12-18
 
 ### Added

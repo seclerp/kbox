@@ -49,6 +49,7 @@ pub fn compile_jvm(
     Ok(CompilationResult {
         reports: vec![report],
         output: jvm.map(OutputProgram::Jvm),
+        snippet_map: saved.snippet_map(),
     })
 }
 
@@ -127,6 +128,7 @@ mod tests {
     use super::*;
     use crate::compiler::compiler::CompilerExecutionResponse;
     use crate::fs::canonicalize;
+    use crate::snippet_map::SnippetMap;
     use std::fs;
     use std::sync::Mutex;
     use tempfile::tempdir;
@@ -214,6 +216,10 @@ mod tests {
 
         let out_dir = expected_output_dir(out);
         let main_kt = out_dir.join("sources/main/main.kt");
+        assert_eq!(
+            result.snippet_map,
+            SnippetMap::from_iter([(main_kt.clone(), "main.kt".to_string(), 0)])
+        );
         let main_jar = expected_jvm_dir(out).join("main.jar");
 
         let requests = executor.requests.lock().unwrap();
@@ -374,6 +380,15 @@ fun main() { println(square(answer)) }
         assert_eq!(result.reports[0].phase, CompilerPhase::Jvm);
         assert_eq!(exit_codes(&result.reports[0]), [("utils", 0), ("math", 1)]);
         assert_eq!(result.output, None);
+        let sources = expected_output_dir(out).join("sources");
+        assert_eq!(
+            result.snippet_map,
+            SnippetMap::from_iter([
+                (sources.join("utils/a.kt"), "a.kt".to_string(), 2),
+                (sources.join("math/m.kt"), "m.kt".to_string(), 5),
+                (sources.join("main/main.kt"), "main.kt".to_string(), 8),
+            ])
+        );
 
         // The failed module's dependants never reach the compiler.
         let requests = executor.requests.lock().unwrap();

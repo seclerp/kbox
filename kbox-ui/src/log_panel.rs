@@ -1,36 +1,57 @@
 use std::ops::Range;
+use std::rc::Rc;
 
 use gpui_kit::base::dock::{Panel as BasePanel, PanelEvent};
 use gpui_kit::component::{
-    ActiveTheme as _,
+    ActiveTheme as _, Rope, RopeExt as _,
     dock::Panel,
-    input::{Editor, EditorState, TextDecoration, TextDecorationCollection},
+    input::{
+        DefinitionProvider, Editor, EditorState, Position, TextDecoration, TextDecorationCollection,
+    },
 };
 // Explicit imports, not `use gpui_kit::*`: with the test-support feature the
 // glob includes GPUI's `test` macro, which shadows Rust's built-in `#[test]`
 // and makes the tests module fail to expand (per gpui-kit's own docs).
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, HighlightStyle,
-    Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
-    Render, Styled as _, Subscription, UnderlineStyle, Window, div, point, px,
+    Hsla, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Task, UnderlineStyle,
+    WeakEntity, Window, div, point, px,
 };
+use lsp_types::{LocationLink, ShowDocumentParams, Uri};
 
-use crate::model::log::{LogEntry, LogEvent, LogLevel};
+use crate::model::log::{LogEntry, LogEvent, LogLevel, SnippetLink};
 use crate::str_util::{find_paths, find_urls, path_to_file_url};
 use crate::{AppState, theme};
 
 /// Byte width of the `level: ` prefix column. The prefix is pure ASCII.
 const PREFIX_LEN: usize = 6;
 
+/// The link target that stands for the snippet in the source editor.
+const SNIPPET_URI: &str = "kbox:snippet";
+
 /// Read-only log output: compiler lines with a colored level prefix, kbox
-/// status lines colored whole, URLs styled and opened on a secondary click.
+/// status lines colored whole, links styled and opened on a secondary click.
 pub struct LogPanel {
     editor: Entity<EditorState>,
     decorations: TextDecorationCollection,
-    /// Byte ranges of clickable targets (URLs, absolute paths) in the editor
-    /// text, with the URL to open for each.
-    urls: Vec<(Range<usize>, String)>,
+    links: Vec<LogLink>,
     _subscription: Subscription,
+}
+
+/// A clickable part of the log: a URL, an absolute path or a snippet position.
+struct LogLink {
+    /// The link's byte range in the editor text.
+    range: Range<usize>,
+    uri: Uri,
+    /// The snippet position [`SNIPPET_URI`] leads to; unused by other links.
+    position: Position,
+}
+
+/// What the user asked for from the log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LogPanelEvent {
+    /// Show this position in the source editor. The column counts UTF-16 units.
+    OpenSnippet(Position),
 }
 
 impl LogPanel {
@@ -44,7 +65,13 @@ impl LogPanel {
                 .placeholder("No logs yet…")
         });
 
+        let panel = cx.weak_entity();
         let decorations = editor.update(cx, |state, cx| {
+            let lsp = state.lsp_mut();
+            lsp.definition_provider = Some(Rc::new(LogLinks(panel.clone())));
+            lsp.show_document = Some(Rc::new(move |params, _, cx| {
+                Self::show_document(params, &panel, cx)
+            }));
             state.create_decorations_collection(Vec::new(), cx)
         });
 
@@ -55,7 +82,7 @@ impl LogPanel {
                     this.editor
                         .update(cx, |state, cx| state.set_value("", window, cx));
                     this.decorations.clear(cx);
-                    this.urls.clear();
+                    this.links.clear();
                 }
                 LogEvent::Appended(entry) => this.append_entry(entry, window, cx),
             }
@@ -69,7 +96,7 @@ impl LogPanel {
         Self {
             editor,
             decorations,
-            urls: Vec::new(),
+            links: Vec::new(),
             _subscription,
         }
     }
@@ -102,17 +129,30 @@ impl LogPanel {
         // wins. Colors resolve to `Hsla` here, not per paint — fine while kbox
         // has a single theme installed at startup.
         let mut decorations = vec![TextDecoration::new(line_start..body_end, level_style)];
-        let mut urls = Vec::new();
-        for url in find_urls(&entry.message) {
-            let range = (body_start + url.start)..(body_start + url.end);
+        let mut links = Vec::new();
+        let mut add_link = |range: Range<usize>, uri: &str, position: Position| {
+            // Text that only looks like a URL stays plain.
+            let Ok(uri) = uri.parse() else { return };
+            let range = (body_start + range.start)..(body_start + range.end);
             decorations.push(TextDecoration::new(range.clone(), link_style));
-            urls.push((range, entry.message[url].to_string()));
+            links.push(LogLink {
+                range,
+                uri,
+                position,
+            });
+        };
+        for url in find_urls(&entry.message) {
+            add_link(url.clone(), &entry.message[url], Position::default());
         }
         // Absolute paths open through the same target mechanism, as file URLs.
         for path in find_paths(&entry.message) {
-            let range = (body_start + path.start)..(body_start + path.end);
-            decorations.push(TextDecoration::new(range.clone(), link_style));
-            urls.push((range, path_to_file_url(&entry.message[path])));
+            let url = path_to_file_url(&entry.message[path.clone()]);
+            add_link(path, &url, Position::default());
+        }
+        if let Some(SnippetLink { range, location }) = &entry.link {
+            let zero_based = |n: usize| u32::try_from(n.saturating_sub(1)).unwrap_or(u32::MAX);
+            let position = Position::new(zero_based(location.line), zero_based(location.column));
+            add_link(range.clone(), SNIPPET_URI, position);
         }
 
         let line = format!("{prefix}{}\n", entry.message);
@@ -120,7 +160,55 @@ impl LogPanel {
             .update(cx, |state, cx| append_line(state, line, window, cx));
         // Append after the insert, so the ranges are validated against the new text.
         self.decorations.append(decorations, cx);
-        self.urls.extend(urls);
+        self.links.extend(links);
+    }
+
+    /// Opens what the editor doesn't open itself: snippet positions and files.
+    ///
+    /// Returns `false` for a web link, which the editor hands to the browser.
+    fn show_document(params: &ShowDocumentParams, panel: &WeakEntity<Self>, cx: &mut App) -> bool {
+        if params.external == Some(true) {
+            return false;
+        }
+        if params.uri.as_str() == SNIPPET_URI {
+            let position = params.selection.unwrap_or_default().start;
+            // A closed panel has nobody to tell.
+            let _ = panel.update(cx, |_, cx| cx.emit(LogPanelEvent::OpenSnippet(position)));
+        } else {
+            cx.open_url(params.uri.as_str());
+        }
+        true
+    }
+}
+
+/// Gives the log's links to its editor, which shows and follows them on a secondary click.
+struct LogLinks(WeakEntity<LogPanel>);
+
+impl DefinitionProvider for LogLinks {
+    fn definitions(
+        &self,
+        text: &Rope,
+        offset: usize,
+        _: &mut Window,
+        cx: &mut App,
+    ) -> Task<anyhow::Result<Vec<LocationLink>>> {
+        let link = self.0.read_with(cx, |panel, _| {
+            let link = panel
+                .links
+                .iter()
+                .find(|link| link.range.contains(&offset))?;
+            let target = lsp_types::Range::new(link.position, link.position);
+            Some(LocationLink {
+                origin_selection_range: Some(lsp_types::Range::new(
+                    text.offset_to_position(link.range.start),
+                    text.offset_to_position(link.range.end),
+                )),
+                target_uri: link.uri.clone(),
+                target_range: target,
+                target_selection_range: target,
+            })
+        });
+        Task::ready(link.map(|link| link.into_iter().collect()))
     }
 }
 
@@ -175,6 +263,8 @@ fn level_color(level: &LogLevel, cx: &App) -> Hsla {
 
 impl EventEmitter<PanelEvent> for LogPanel {}
 
+impl EventEmitter<LogPanelEvent> for LogPanel {}
+
 impl Focusable for LogPanel {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.editor.read(cx).focus_handle(cx)
@@ -215,29 +305,7 @@ impl Render for LogPanel {
             cx,
         );
 
-        // Clicks over the editor reach this wrapper (the editor does not stop
-        // propagation), so a secondary click inside a URL's bounds opens it.
-        let urls = self.urls.clone();
-        let editor_state = self.editor.clone();
-
-        div()
-            .size_full()
-            .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _, cx| {
-                // A secondary (⌘) single click opens a link; alt stays with
-                // the editor's column caret and double-click with selection.
-                if event.click_count != 1 || event.modifiers.alt || !event.modifiers.secondary(cx) {
-                    return;
-                }
-                for (range, url) in &urls {
-                    if let Some(bounds) = editor_state.read(cx).range_to_bounds(range)
-                        && bounds.contains(&event.position)
-                    {
-                        cx.open_url(url);
-                        break;
-                    }
-                }
-            })
-            .child(editor)
+        div().size_full().child(editor)
     }
 }
 
@@ -245,9 +313,11 @@ impl Render for LogPanel {
 mod tests {
     use super::*;
     use gpui_kit::{
-        AnyWindowHandle, Bounds, Point, TestAppContext, WindowBounds, WindowOptions, size,
-        test::TestWindowExt,
+        AnyWindowHandle, Bounds, Modifiers, Point, TestAppContext, VisualTestContext, WindowBounds,
+        WindowOptions, size, test::TestWindowExt,
     };
+    use kbox_core::SnippetLocation;
+    use std::cell::RefCell;
 
     struct EditorFixture {
         state: Entity<EditorState>,
@@ -338,6 +408,95 @@ mod tests {
             );
         })
         .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn secondary_click_follows_links(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            crate::init(cx);
+            crate::test_support::init_app_state(None, cx);
+        });
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| LogPanel::new(window, cx))
+            })
+        });
+        cx.run_until_parked();
+        let (window, panel) = crate::test_support::ready(opening).expect("open test window");
+
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        // Subscribed from the panel's own context: cross-entity subscriptions never deliver here.
+        let _subscription = cx.update(|cx| {
+            panel.update(cx, |_, cx| {
+                let opened = opened.clone();
+                cx.subscribe(&panel, move |_, _, event: &LogPanelEvent, _| {
+                    let LogPanelEvent::OpenSnippet(position) = event;
+                    opened.borrow_mut().push(*position);
+                })
+            })
+        });
+
+        let message = "main.kt:2:3: see https://e.com or /tmp/a.kt";
+        cx.update_window(window, |_, window, cx| {
+            panel.update(cx, |panel, cx| {
+                panel.append_entry(
+                    &LogEntry {
+                        level: LogLevel::Error,
+                        message: message.to_string(),
+                        link: Some(SnippetLink {
+                            range: 0..11,
+                            location: SnippetLocation {
+                                file: "main.kt".to_string(),
+                                file_line: 2,
+                                line: 8,
+                                column: 3,
+                            },
+                        }),
+                    },
+                    window,
+                    cx,
+                );
+            });
+            // The kit reads the real keyboard for an inactive window.
+            window.activate_window();
+            window.render_frame(cx);
+        })
+        .expect("update test window");
+
+        let click = |cx: &mut TestAppContext, text: &str, modifiers: Modifiers| {
+            let start = PREFIX_LEN + message.find(text).expect("part of the message");
+            let position = cx.read(|cx| {
+                panel
+                    .read(cx)
+                    .editor
+                    .read(cx)
+                    .range_to_bounds(&(start..start + text.len()))
+                    .expect("laid out")
+                    .center()
+            });
+            let mut cx = VisualTestContext::from_window(window, cx);
+            cx.simulate_mouse_move(position, None, modifiers);
+            cx.run_until_parked();
+            cx.simulate_click(position, modifiers);
+            cx.run_until_parked();
+        };
+        let secondary = cx.read(Modifiers::secondary_key);
+
+        click(cx, "main.kt:2:3", Modifiers::default());
+        click(cx, "see", secondary);
+        assert!(opened.borrow().is_empty());
+        assert_eq!(cx.opened_url(), None);
+
+        click(cx, "main.kt:2:3", secondary);
+        assert_eq!(*opened.borrow(), [Position::new(7, 2)]);
+        assert_eq!(cx.opened_url(), None);
+
+        click(cx, "https://e.com", secondary);
+        assert_eq!(cx.opened_url().as_deref(), Some("https://e.com"));
+
+        click(cx, "/tmp/a.kt", secondary);
+        assert_eq!(cx.opened_url().as_deref(), Some("file:///tmp/a.kt"));
+        assert_eq!(opened.borrow().len(), 1);
     }
 
     #[test]

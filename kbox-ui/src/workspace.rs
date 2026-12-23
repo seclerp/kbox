@@ -4,7 +4,7 @@ use crate::AppState;
 use crate::args_editor::ArgsEditor;
 use crate::commands::{CommandDispatcher, CompileAndRunCommand, CompileCommand};
 use crate::compiler_args::{all_stages, parse_args, stage_label, target_stages};
-use crate::log_panel::LogPanel;
+use crate::log_panel::{LogPanel, LogPanelEvent};
 use crate::model::compiler_catalog::CompilerCatalogEvent;
 use crate::model::session::{SessionEvent, SessionKind, SessionStage, SessionState};
 use crate::outputs_panel::OutputsPanel;
@@ -22,6 +22,7 @@ use gpui_kit::component::{
         ClosePanel, DockArea, DockLayout, DockPlacement, DockSkin, PanelId, ToggleZoom,
         panel_handle,
     },
+    input::Position,
     notification::Notification,
     popover::Popover,
 };
@@ -83,6 +84,7 @@ pub struct Workspace {
     /// [`DockSkin::set_close_button_visible`] was called on it.
     _skin: Rc<DockSkin>,
     _catalog_errors: Subscription,
+    _log_events: Subscription,
     _session_events: Subscription,
     _session_state: Subscription,
 }
@@ -122,7 +124,15 @@ impl Workspace {
             },
         );
 
-        let log = panel_handle(cx.new(|cx| LogPanel::new(window, cx)));
+        let log = cx.new(|cx| LogPanel::new(window, cx));
+        let log_events = cx.subscribe_in(
+            &log,
+            window,
+            |this, _, LogPanelEvent::OpenSnippet(position), window, cx| {
+                this.show_in_source(*position, window, cx);
+            },
+        );
+        let log = panel_handle(log);
         let run = panel_handle(cx.new(|cx| RunPanel::new(window, cx)));
         let log_panel = log.panel_id(cx);
         let run_panel = run.panel_id(cx);
@@ -196,6 +206,7 @@ impl Workspace {
             status_line,
             _skin: skin,
             _catalog_errors: catalog_errors,
+            _log_events: log_events,
             _session_events: session_events,
             _session_state: session_state,
         }
@@ -212,6 +223,20 @@ impl Workspace {
             }
             area.select_panel(panel, window, cx);
         });
+    }
+
+    /// Brings the Source tab up front with the caret at `position`.
+    fn show_in_source(&self, position: Position, window: &mut Window, cx: &mut Context<Self>) {
+        let source = PanelId::from(self.source.entity_id());
+        self.dock_area.update(cx, |area, cx| {
+            // A zoomed Log covers the Source panel.
+            if area.is_zoomed() {
+                area.set_zoomed_out(window, cx);
+            }
+            area.select_panel(source, window, cx);
+        });
+        self.source
+            .update(cx, |source, cx| source.go_to(position, window, cx));
     }
 
     fn workspace(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -398,12 +423,14 @@ impl Render for Workspace {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::component::dock::{DockPlacement, PaneRef};
+    use gpui_kit::component::dock::{DockPlacement, PaneRef, PanelId};
+    use gpui_kit::component::input::Position;
     use gpui_kit::test::TestWindowExt as _;
-    use gpui_kit::{AppContext as _, TestAppContext, WindowOptions};
+    use gpui_kit::{AppContext as _, Focusable as _, TestAppContext, WindowOptions};
 
     use super::{BottomPanel, SNIPPET_FILE_LOCK, Workspace, panel_for_state};
     use crate::AppState;
+    use crate::commands::{CommandDispatcher, OpenFileCommand};
     use crate::model::session::{SessionKind, SessionStage, SessionState};
 
     #[test]
@@ -462,6 +489,84 @@ mod tests {
                 workspace.reveal_bottom_panel(BottomPanel::Log, window, cx);
                 assert_eq!(panel_state(cx), (true, workspace.log_panel));
             });
+        })
+        .expect("window is still open");
+    }
+
+    #[gpui_kit::test]
+    fn snippet_link_focuses_source_from_a_file_tab_and_a_zoomed_log(cx: &mut TestAppContext) {
+        let _guard = SNIPPET_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        cx.update(|cx| {
+            crate::init(cx);
+            crate::test_support::init_app_state(None, cx);
+        });
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| Workspace::new(window, cx))
+            })
+        });
+        cx.run_until_parked();
+        let (window, workspace) = crate::test_support::ready(opening).expect("open test window");
+
+        // A file tab covers Source.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("main.mjs");
+        std::fs::write(&path, "console.log(42);\n").expect("write main.mjs");
+        cx.update(|cx| CommandDispatcher::dispatch(OpenFileCommand { path }, cx));
+        cx.run_until_parked();
+
+        let source_shown = |cx: &gpui_kit::App| {
+            let workspace = workspace.read(cx);
+            let source = PanelId::from(workspace.source.entity_id());
+            let dock = workspace.dock_area.read(cx);
+            let center = dock.layout(DockPlacement::Center).expect("center");
+            let node = center.find_panel_node(source).expect("Source is docked");
+            let PaneRef::Tabs { panels, active_ix } =
+                center.find_node(node).expect("Source's group").kind()
+            else {
+                panic!("Source sits in a tab group");
+            };
+            panels[active_ix] == source
+        };
+        assert!(!cx.read(source_shown), "the file tab is in front");
+
+        cx.update_window(window, |_, window, cx| {
+            workspace.update(cx, |workspace, cx| {
+                workspace.source.update(cx, |source, cx| {
+                    source.editor.update(cx, |editor, cx| {
+                        editor.replace_all("fun main() {\n  oops()\n}", window, cx)
+                    })
+                });
+                let log_panel = workspace.log_panel;
+                workspace.dock_area.update(cx, |area, cx| {
+                    let log = area
+                        .layout(DockPlacement::Bottom)
+                        .and_then(|tree| tree.find_panel_node(log_panel))
+                        .expect("Log is docked");
+                    area.set_zoomed_in(log, window, cx);
+                });
+            });
+        })
+        .expect("window is still open");
+        cx.run_until_parked();
+        assert!(cx.read(|cx| workspace.read(cx).dock_area.read(cx).is_zoomed()));
+
+        cx.update_window(window, |_, window, cx| {
+            workspace.update(cx, |workspace, cx| {
+                workspace.show_in_source(Position::new(1, 2), window, cx);
+            });
+            window.render_frame(cx);
+        })
+        .expect("window is still open");
+        cx.run_until_parked();
+
+        assert!(cx.read(source_shown), "Source is in front");
+        cx.update_window(window, |_, window, cx| {
+            let workspace = workspace.read(cx);
+            assert!(!workspace.dock_area.read(cx).is_zoomed());
+            assert!(workspace.source.focus_handle(cx).is_focused(window));
+            let caret = workspace.source.read(cx).editor.read(cx).cursor_position();
+            assert_eq!((caret.line, caret.character), (1, 2));
         })
         .expect("window is still open");
     }
