@@ -1,12 +1,12 @@
 //! Installs kbox's process-wide `log` backend and the panic hook.
 //!
 //! Records go to two sinks: stderr (colored when it is a terminal) and an
-//! append-mode file at [`kbox_core::paths::kbox_log_path`], so diagnostics
+//! append-mode file at [`kbox_log_path`], so diagnostics
 //! survive GUI launches where stderr is lost. Panics are logged through the
 //! same sinks before the default hook runs, which keeps them visible after a
 //! `catch_unwind` inside GPUI.
 
-use kbox_core::paths::kbox_log_path;
+use crate::paths::kbox_log_path;
 use simplelog::{
     ColorChoice, CombinedLogger, Config, ConfigBuilder, LevelFilter, SharedLogger, TermLogger,
     TerminalMode, WriteLogger,

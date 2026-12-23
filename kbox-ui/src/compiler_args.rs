@@ -1,5 +1,4 @@
-use kbox_core::compiler::wasm::{WasmTarget, wasm_pipeline};
-use kbox_core::{CompilerPhase, CompilerTarget, js_pipeline, jvm_pipeline};
+use kbox_core::{CompilerPhase, CompilerTarget};
 
 /// Parses args-editor text into compiler arguments: one argument per
 /// non-empty line, trimmed.
@@ -37,12 +36,7 @@ pub fn all_stages() -> impl Iterator<Item = CompilerPhase> {
 
 /// The stages whose args editors apply to `target`. `None` (before the startup pick) is JS.
 pub fn target_stages(target: Option<CompilerTarget>) -> &'static [CompilerPhase] {
-    match target {
-        None | Some(CompilerTarget::Js) => js_pipeline(),
-        Some(CompilerTarget::WasmJs) => wasm_pipeline(&WasmTarget::WasmJs),
-        Some(CompilerTarget::WasmWasi) => wasm_pipeline(&WasmTarget::WasmWasi),
-        Some(CompilerTarget::Jvm) => jvm_pipeline(),
-    }
+    target.unwrap_or(CompilerTarget::Js).pipeline()
 }
 
 #[cfg(test)]
@@ -75,28 +69,17 @@ mod tests {
 
     #[test]
     fn target_stages_follow_the_selected_target() {
-        assert_eq!(target_stages(None), js_pipeline());
-        assert_eq!(target_stages(Some(CompilerTarget::Js)), js_pipeline());
+        assert_eq!(target_stages(None), CompilerTarget::Js.pipeline());
         assert_eq!(
-            target_stages(Some(CompilerTarget::WasmJs)),
-            wasm_pipeline(&WasmTarget::WasmJs)
+            target_stages(Some(CompilerTarget::Jvm)),
+            CompilerTarget::Jvm.pipeline()
         );
-        assert_eq!(
-            target_stages(Some(CompilerTarget::WasmWasi)),
-            wasm_pipeline(&WasmTarget::WasmWasi)
-        );
-        assert_eq!(target_stages(Some(CompilerTarget::Jvm)), jvm_pipeline());
     }
 
     #[test]
     fn every_target_stage_has_an_editor() {
         let editors: Vec<CompilerPhase> = all_stages().collect();
-        for target in [
-            CompilerTarget::Js,
-            CompilerTarget::WasmJs,
-            CompilerTarget::WasmWasi,
-            CompilerTarget::Jvm,
-        ] {
+        for target in CompilerTarget::ALL {
             for stage in target_stages(Some(target)) {
                 assert!(editors.contains(stage), "{stage:?} has no editor");
             }

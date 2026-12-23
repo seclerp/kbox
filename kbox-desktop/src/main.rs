@@ -1,6 +1,5 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-mod logging;
 mod ui;
 
 use std::path::PathBuf;
@@ -8,6 +7,7 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use kbox_core::env::KOTLINC_SOURCES;
+use kbox_core::logging;
 
 #[derive(Parser, Debug)]
 #[command(

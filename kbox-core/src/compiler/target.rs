@@ -3,7 +3,11 @@ use std::str::FromStr;
 
 use anyhow::{Error, anyhow};
 
+use super::compiler::CompilerPhase;
 use super::env::CompilerEnvironment;
+use super::js::js_pipeline;
+use super::jvm::jvm_pipeline;
+use super::wasm::{WasmTarget, wasm_pipeline};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Ord, PartialOrd)]
 pub enum CompilerTarget {
@@ -39,6 +43,19 @@ impl FromStr for CompilerTarget {
 }
 
 impl CompilerTarget {
+    /// Every target, in the order kbox lists them.
+    pub const ALL: [Self; 4] = [Self::Js, Self::WasmJs, Self::WasmWasi, Self::Jvm];
+
+    /// The stages of this target's compile pipeline, in execution order.
+    pub fn pipeline(self) -> &'static [CompilerPhase] {
+        match self {
+            Self::Js => js_pipeline(),
+            Self::WasmJs => wasm_pipeline(&WasmTarget::WasmJs),
+            Self::WasmWasi => wasm_pipeline(&WasmTarget::WasmWasi),
+            Self::Jvm => jvm_pipeline(),
+        }
+    }
+
     /// The oldest compiler version kbox supports for this target, as `(major, minor, patch)`.
     ///
     /// Wasm needs the target's stdlib in the compiler dist: `kotlin-stdlib-wasm-js.klib` ships
@@ -77,16 +94,9 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    const ALL: [CompilerTarget; 4] = [
-        CompilerTarget::Js,
-        CompilerTarget::WasmJs,
-        CompilerTarget::WasmWasi,
-        CompilerTarget::Jvm,
-    ];
-
     #[test]
     fn display_round_trips_through_from_str() {
-        for target in ALL {
+        for target in CompilerTarget::ALL {
             assert_eq!(
                 target.to_string().parse::<CompilerTarget>().unwrap(),
                 target
@@ -96,10 +106,13 @@ mod tests {
 
     #[test]
     fn ids_are_distinct() {
-        let mut ids: Vec<String> = ALL.iter().map(ToString::to_string).collect();
+        let mut ids: Vec<String> = CompilerTarget::ALL
+            .iter()
+            .map(ToString::to_string)
+            .collect();
         ids.sort();
         ids.dedup();
-        assert_eq!(ids.len(), ALL.len());
+        assert_eq!(ids.len(), CompilerTarget::ALL.len());
     }
 
     #[test]

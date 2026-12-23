@@ -1,6 +1,7 @@
 pub mod compiler;
 pub mod env;
 pub mod fs;
+pub mod logging;
 pub mod paths;
 mod preprocessor;
 pub mod process;

@@ -4176,8 +4176,10 @@ name = "kbox-core"
 version = "0.3.0"
 dependencies = [
  "anyhow",
+ "log",
  "petgraph",
  "semver",
+ "simplelog",
  "tempfile",
 ]
 
@@ -4190,8 +4192,6 @@ dependencies = [
  "kbox-core",
  "kbox-ui",
  "log",
- "simplelog",
- "tempfile",
  "windows-sys 0.61.2",
  "winresource",
 ]
