@@ -1,5 +1,7 @@
+use std::ops::Range;
+
 use gpui_kit::{Context, EventEmitter};
-use kbox_core::DiagnosticSeverity;
+use kbox_core::{DiagnosticSeverity, SnippetLocation};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LogLevel {
@@ -26,6 +28,15 @@ impl From<DiagnosticSeverity> for LogLevel {
 pub struct LogEntry {
     pub level: LogLevel,
     pub message: String,
+    pub link: Option<SnippetLink>,
+}
+
+/// A part of a log message that leads to a position in the snippet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SnippetLink {
+    /// The link's byte range in [`LogEntry::message`].
+    pub range: Range<usize>,
+    pub location: SnippetLocation,
 }
 
 pub enum LogEvent {
@@ -47,30 +58,38 @@ impl LogModel {
         cx.emit(LogEvent::Cleared);
     }
 
-    fn append(&mut self, level: LogLevel, message: impl Into<String>, cx: &mut Context<Self>) {
+    fn append(
+        &mut self,
+        level: LogLevel,
+        message: impl Into<String>,
+        link: Option<SnippetLink>,
+        cx: &mut Context<Self>,
+    ) {
         cx.emit(LogEvent::Appended(LogEntry {
             level,
             message: message.into(),
+            link,
         }));
     }
 
-    /// A compiler output line.
+    /// A compiler output line, with the snippet position it is about, if known.
     pub fn append_compiler(
         &mut self,
         level: LogLevel,
         message: impl Into<String>,
+        link: Option<SnippetLink>,
         cx: &mut Context<Self>,
     ) {
-        self.append(level, message, cx);
+        self.append(level, message, link, cx);
     }
 
     /// A kbox status message.
     pub fn info(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
-        self.append(LogLevel::Info, message, cx);
+        self.append(LogLevel::Info, message, None, cx);
     }
 
     pub fn error(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
-        self.append(LogLevel::Error, message, cx);
+        self.append(LogLevel::Error, message, None, cx);
     }
 }
 
@@ -100,7 +119,7 @@ mod tests {
 
         cx.update(|cx| {
             logs.update(cx, |logs, cx| {
-                logs.append_compiler(LogLevel::Error, "compiler line", cx);
+                logs.append_compiler(LogLevel::Error, "compiler line", None, cx);
                 logs.info("info line", cx);
                 logs.error("error line", cx);
             });

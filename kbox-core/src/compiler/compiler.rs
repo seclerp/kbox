@@ -5,6 +5,7 @@ use super::jvm::{JvmOutput, compile_jvm};
 use super::target::CompilerTarget;
 use super::wasm::{WasmTarget, compile_wasm};
 use crate::program::{SavedProgram, topo_sort_program};
+use crate::snippet_map::SnippetMap;
 use anyhow::Error;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -90,6 +91,8 @@ pub struct CompilationResult {
     pub reports: Vec<PhaseReport>,
     /// What to run; `None` when a phase failed.
     pub output: Option<OutputProgram>,
+    /// Finds the snippet position behind a diagnostic's location.
+    pub snippet_map: SnippetMap,
 }
 
 /// Compiles `snippet` for `target` into `out_dir`.

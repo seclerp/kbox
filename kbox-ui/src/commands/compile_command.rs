@@ -1,11 +1,14 @@
 use super::Command;
 use crate::AppState;
-use crate::model::log::LogModel;
+use crate::model::log::{LogModel, SnippetLink};
 use crate::model::session::{CompileCancel, SessionKind};
 use anyhow::{Error, anyhow};
 use async_trait::async_trait;
 use gpui_kit::{AppContext, AsyncApp, Context, Entity};
-use kbox_core::{CompilationResult, CompilerExecutionResponse, CompilerPhase, OutputProgram};
+use kbox_core::{
+    CompilationResult, CompilerDiagnostic, CompilerExecutionResponse, CompilerPhase, OutputProgram,
+    SnippetMap,
+};
 use kbox_session_runner_client::session::{CompilerSession, RunnerError};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -63,6 +66,7 @@ pub(super) async fn compile_snippet(
                             logs,
                             response,
                             &format!("{module}:{}", report.phase),
+                            &compiled.snippet_map,
                             &output_dir,
                             cx,
                         );
@@ -158,15 +162,13 @@ fn report_response(
     logs: &mut LogModel,
     response: &CompilerExecutionResponse,
     prefix: &str,
+    snippet_map: &SnippetMap,
     output_dir: &Path,
     cx: &mut Context<LogModel>,
 ) {
     for diag in &response.diagnostics {
-        logs.append_compiler(
-            diag.severity.into(),
-            format!("[{prefix}] {}", diag.location_and_message()),
-            cx,
-        );
+        let (message, link) = diagnostic_message(prefix, diag, snippet_map);
+        logs.append_compiler(diag.severity.into(), message, link, cx);
     }
 
     if response.exit_code != 0 {
@@ -179,24 +181,119 @@ fn report_response(
     );
 }
 
+/// The log message for `diag`.
+///
+/// A position in the snippet is shown as a linked `file:line:column`, relative to its `// FILE`.
+/// Any other position keeps its full path.
+fn diagnostic_message(
+    prefix: &str,
+    diag: &CompilerDiagnostic,
+    snippet_map: &SnippetMap,
+) -> (String, Option<SnippetLink>) {
+    let location = diag
+        .location
+        .as_ref()
+        .and_then(|location| snippet_map.locate(location));
+    let Some(location) = location else {
+        return (format!("[{prefix}] {}", diag.location_and_message()), None);
+    };
+
+    let mut message = format!("[{prefix}] ");
+    let start = message.len();
+    message.push_str(&format!(
+        "{}:{}:{}",
+        location.file, location.file_line, location.column
+    ));
+    let range = start..message.len();
+    message.push_str(": ");
+    message.push_str(&diag.message);
+    (message, Some(SnippetLink { range, location }))
+}
+
 fn allocate_dir() -> Result<PathBuf, Error> {
     Ok(tempdir()?.keep())
 }
 
 #[cfg(test)]
 pub(super) mod tests {
-    use super::CompileCommand;
+    use super::{CompileCommand, diagnostic_message};
     use crate::AppState;
     use crate::commands::Command;
-    use crate::model::log::{LogEntry, LogEvent, LogLevel};
+    use crate::model::log::{LogEntry, LogEvent, LogLevel, SnippetLink};
     use crate::model::session::{SessionEvent, SessionStage, SessionState};
     use crate::test_support::{init_app_state, init_app_state_in, install_fake_release};
     use gpui_kit::TestAppContext;
-    use kbox_core::CompilerTarget;
+    use kbox_core::{
+        CompilerDiagnostic, CompilerTarget, DiagnosticLocation, DiagnosticSeverity,
+        SnippetLocation, SnippetMap,
+    };
     use std::cell::RefCell;
     use std::collections::BTreeMap;
     use std::path::PathBuf;
     use std::rc::Rc;
+
+    fn error_at(path: &str, line: i32, column: i32) -> CompilerDiagnostic {
+        CompilerDiagnostic {
+            severity: DiagnosticSeverity::Error,
+            message: "Unresolved reference 'hello1'.".to_string(),
+            location: Some(DiagnosticLocation {
+                path: PathBuf::from(path),
+                line,
+                column,
+                line_end: line,
+                column_end: column,
+                line_content: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn snippet_diagnostics_link_to_the_snippet() {
+        let map: SnippetMap = [(
+            PathBuf::from("/run/sources/main/main.kt"),
+            "main.kt".to_string(),
+            6,
+        )]
+        .into_iter()
+        .collect();
+
+        let (message, link) = diagnostic_message(
+            "main:klib",
+            &error_at("/run/sources/main/main.kt", 2, 3),
+            &map,
+        );
+
+        assert_eq!(
+            message,
+            "[main:klib] main.kt:2:3: Unresolved reference 'hello1'."
+        );
+        let SnippetLink { range, location } = link.expect("linked");
+        assert_eq!(&message[range], "main.kt:2:3");
+        assert_eq!(
+            location,
+            SnippetLocation {
+                file: "main.kt".to_string(),
+                file_line: 2,
+                line: 8,
+                column: 3,
+            }
+        );
+    }
+
+    #[test]
+    fn other_diagnostics_keep_their_path_and_have_no_link() {
+        let (message, link) = diagnostic_message(
+            "main:klib",
+            &error_at("/elsewhere/lib.kt", 2, 3),
+            &SnippetMap::default(),
+        );
+
+        assert_eq!(
+            message,
+            "[main:klib] /elsewhere/lib.kt:2:3: Unresolved reference 'hello1'."
+        );
+        assert_eq!(link, None);
+    }
 
     fn run_compile(
         cx: &mut TestAppContext,

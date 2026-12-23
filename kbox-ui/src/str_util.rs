@@ -1,5 +1,6 @@
 //! String scanners for the log panel: URL and absolute-path detection, and
 //! the conversion of a found target into something the platform can open.
+//! Also converts compiler columns to editor columns.
 
 use std::ops::Range;
 
@@ -91,6 +92,21 @@ pub fn path_to_file_url(path: &str) -> String {
     url
 }
 
+/// The number of characters of `line` before its UTF-16 offset `utf16_offset`.
+///
+/// Counts all of them when the line is shorter. An offset inside a surrogate pair counts the
+/// pair's character.
+pub fn utf16_to_char_offset(line: impl IntoIterator<Item = char>, utf16_offset: usize) -> usize {
+    line.into_iter()
+        .scan(0, |start, c| {
+            let char_start = *start;
+            *start += c.len_utf16();
+            Some(char_start)
+        })
+        .take_while(|&char_start| char_start < utf16_offset)
+        .count()
+}
+
 /// The end of a run that starts at `from`: consumes everything until `stop`
 /// says no, keeping balanced `([{` pairs and stopping at an unbalanced closer.
 fn scan_run_end(bytes: &[u8], from: usize, stop: impl Fn(u8) -> bool) -> usize {
@@ -155,6 +171,17 @@ mod tests {
 
     fn paths_in(s: &str) -> Vec<&str> {
         find_paths(s).into_iter().map(|range| &s[range]).collect()
+    }
+
+    #[test]
+    fn utf16_offsets_count_characters() {
+        let offset = |utf16| utf16_to_char_offset("é😀x".chars(), utf16);
+
+        assert_eq!(offset(0), 0);
+        assert_eq!(offset(1), 1, "é is one unit");
+        assert_eq!(offset(3), 2, "the emoji is two");
+        assert_eq!(offset(4), 3);
+        assert_eq!(offset(99), 3, "clamped to the line");
     }
 
     #[test]

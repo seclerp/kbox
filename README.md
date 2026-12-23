@@ -114,7 +114,7 @@ Select a target and a compiler in the toolbar, then:
 
 ### Output
 
-The **Outputs** panel shows what the compiler wrote: the snippet's `sources/` and the artifacts under `build/` — a `<module>.jar` per module for the JVM target, `<module>.klib` and the generated entry file for the others. The **Log** panel lists diagnostics and the output directory path.
+The **Outputs** panel shows what the compiler wrote: the snippet's `sources/` and the artifacts under `build/` — a `<module>.jar` per module for the JVM target, `<module>.klib` and the generated entry file for the others. The **Log** panel lists diagnostics and the output directory path. ⌘-click (Ctrl-click on Windows and Linux) a diagnostic's `file:line:column` to jump to that place in the snippet.
 
 ## Limitations
 

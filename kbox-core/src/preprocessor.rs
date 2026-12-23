@@ -17,7 +17,11 @@ impl PreProcessedProgram {
 pub enum ProcessedItem {
     PlainText(String),
     ModuleDirective(String, Vec<String>),
-    FileDirective(String),
+    FileDirective {
+        name: String,
+        /// The directive's 0-based line in the snippet.
+        line: usize,
+    },
 }
 
 /// Transforms the code snippet into the list of either plain text or parsed known declaration.
@@ -36,11 +40,11 @@ pub fn preprocess_code(code: &str) -> Result<PreProcessedProgram, Error> {
     let mut is_multi_file = false;
     let mut pending_text_batch: Option<String> = None;
 
-    for line in code.split_inclusive('\n') {
+    for (line_ix, line) in code.split_inclusive('\n').enumerate() {
         if let Some(module_directive) = parse_module_declaration(line)? {
             push_pending_text(&mut items, &mut pending_text_batch);
             items.push(module_directive);
-        } else if let Some(file_directive) = parse_file_declaration(line)? {
+        } else if let Some(file_directive) = parse_file_declaration(line, line_ix)? {
             push_pending_text(&mut items, &mut pending_text_batch);
             items.push(file_directive);
             is_multi_file = true;
@@ -86,13 +90,16 @@ fn parse_module_declaration(line: &str) -> Result<Option<ProcessedItem>, Error> 
     Ok(None)
 }
 
-fn parse_file_declaration(line: &str) -> Result<Option<ProcessedItem>, Error> {
+fn parse_file_declaration(line: &str, line_ix: usize) -> Result<Option<ProcessedItem>, Error> {
     if let Some(rest) = line.strip_prefix("// FILE:").map(|s| s.trim()) {
         if rest.is_empty() {
             return Err(anyhow!("File name can't be empty"));
         }
 
-        return Ok(Some(ProcessedItem::FileDirective(rest.to_string())));
+        return Ok(Some(ProcessedItem::FileDirective {
+            name: rest.to_string(),
+            line: line_ix,
+        }));
     }
 
     Ok(None)
@@ -101,6 +108,13 @@ fn parse_file_declaration(line: &str) -> Result<Option<ProcessedItem>, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn file_directive(name: &str, line: usize) -> ProcessedItem {
+        ProcessedItem::FileDirective {
+            name: name.to_string(),
+            line,
+        }
+    }
 
     #[test]
     fn plain_input_stays_one_plain_text_item() {
@@ -152,9 +166,9 @@ mod tests {
         assert_eq!(
             result.items(),
             vec![
-                ProcessedItem::FileDirective("a.kt".to_string()),
+                file_directive("a.kt", 0),
                 ProcessedItem::PlainText("package a\n\n".to_string()),
-                ProcessedItem::FileDirective("b.kt".to_string()),
+                file_directive("b.kt", 3),
                 ProcessedItem::PlainText("fun main() {}\n".to_string()),
             ]
         );
@@ -164,17 +178,11 @@ mod tests {
     fn directive_name_is_trimmed() {
         let result =
             preprocess_code("// FILE:   spaced.kt   \n").expect("spaces around the name are fine");
-        assert_eq!(
-            result.items(),
-            vec![ProcessedItem::FileDirective("spaced.kt".to_string())]
-        );
+        assert_eq!(result.items(), vec![file_directive("spaced.kt", 0)]);
 
         let result =
             preprocess_code("// FILE:main.kt\n").expect("no space after the colon is fine");
-        assert_eq!(
-            result.items(),
-            vec![ProcessedItem::FileDirective("main.kt".to_string())]
-        );
+        assert_eq!(result.items(), vec![file_directive("main.kt", 0)]);
     }
 
     #[test]
@@ -183,10 +191,7 @@ mod tests {
             .expect("CRLF input should preprocess");
 
         assert!(result.is_multi_file());
-        assert_eq!(
-            result.items()[0],
-            ProcessedItem::FileDirective("a.kt".to_string())
-        );
+        assert_eq!(result.items()[0], file_directive("a.kt", 0));
     }
 
     #[test]
