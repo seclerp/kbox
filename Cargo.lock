@@ -4197,6 +4197,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kbox-program-runner"
+version = "0.3.0"
+dependencies = [
+ "async-channel",
+ "kbox-core",
+ "kbox-session-runner-client",
+ "tempfile",
+ "zip",
+]
+
+[[package]]
 name = "kbox-session-runner-client"
 version = "0.3.0"
 dependencies = [
@@ -4221,13 +4232,13 @@ dependencies = [
  "gpui-kit",
  "kbox-compilers",
  "kbox-core",
+ "kbox-program-runner",
  "kbox-session-runner-client",
  "log",
  "lsp-types",
  "notify 8.2.2",
  "serde_json",
  "tempfile",
- "zip",
 ]
 
 [[package]]

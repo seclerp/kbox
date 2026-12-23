@@ -178,6 +178,11 @@ impl RunControl for ProcessControl {
         stdin.flush()
     }
 
+    fn take_stdin(&mut self) -> Option<Box<dyn Write + Send>> {
+        let stdin = self.stdin.take()?;
+        Some(Box::new(stdin))
+    }
+
     fn kill(&mut self) {
         let _ = self
             .child
@@ -278,13 +283,13 @@ pub(super) mod test_support {
     use zip::ZipWriter;
     use zip::write::SimpleFileOptions;
 
-    use crate::runner::RunOutput;
+    use crate::RunOutput;
 
     /// How long to wait for one output event before giving up.
     const TIMEOUT: Duration = Duration::from_secs(20);
 
     /// Writes a jar with a `Main-Class: <main_class>` manifest, or without the attribute.
-    pub(in crate::runner) fn manifest_jar(dir: &Path, main_class: Option<&str>) -> PathBuf {
+    pub(crate) fn manifest_jar(dir: &Path, main_class: Option<&str>) -> PathBuf {
         let jar = dir.join("main.jar");
         let manifest = main_class.map_or_else(
             || "Manifest-Version: 1.0\n".to_string(),
@@ -301,7 +306,7 @@ pub(super) mod test_support {
         jar
     }
 
-    pub(in crate::runner) fn next_output(rx: &Receiver<RunOutput>) -> RunOutput {
+    pub(crate) fn next_output(rx: &Receiver<RunOutput>) -> RunOutput {
         let deadline = Instant::now() + TIMEOUT;
         loop {
             match rx.try_recv() {
@@ -316,7 +321,7 @@ pub(super) mod test_support {
     }
 
     /// Collects outputs until the process exit, returning them with the exit last.
-    pub(in crate::runner) fn collect_until_exit(rx: &Receiver<RunOutput>) -> Vec<RunOutput> {
+    pub(crate) fn collect_until_exit(rx: &Receiver<RunOutput>) -> Vec<RunOutput> {
         let mut outputs = Vec::new();
         loop {
             let output = next_output(rx);
@@ -329,7 +334,7 @@ pub(super) mod test_support {
     }
 
     /// Reads stdout until it contains `needle`, returning everything read.
-    pub(in crate::runner) fn read_stdout_until(rx: &Receiver<RunOutput>, needle: &str) -> String {
+    pub(crate) fn read_stdout_until(rx: &Receiver<RunOutput>, needle: &str) -> String {
         let mut text = String::new();
         while !text.contains(needle) {
             match next_output(rx) {
@@ -373,8 +378,7 @@ mod tests {
             dir.path(),
             tx,
         )
-        .err()
-        .expect("a missing binary can't start");
+        .expect_err("a missing binary can't start");
 
         assert_eq!(error.kind(), ErrorKind::NotFound);
     }

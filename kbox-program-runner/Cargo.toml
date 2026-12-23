@@ -1,0 +1,13 @@
+[package]
+name = "kbox-program-runner"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+async-channel.workspace = true
+kbox-core.workspace = true
+kbox-session-runner-client.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+zip.workspace = true

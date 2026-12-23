@@ -4,19 +4,10 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use async_channel::Sender;
 use gpui_kit::{AsyncApp, Context, EventEmitter, Task, WeakEntity};
 use kbox_core::OutputProgram;
+use kbox_program_runner::{RunControl, RunError, RunFn, RunOutput, Running};
 use kbox_session_runner_client::session::SessionKillHandle;
-
-use crate::runner::{RunControl, RunError, RunOutput, Running};
-
-/// Starts a compiled program: [`crate::runner::run`], or a fake in tests.
-pub type RunFn = Arc<
-    dyn Fn(&OutputProgram, Option<&Path>, Sender<RunOutput>) -> Result<Running, RunError>
-        + Send
-        + Sync,
->;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionKind {
@@ -324,6 +315,7 @@ mod tests {
     use std::path::PathBuf;
     use std::rc::Rc;
 
+    use async_channel::Sender;
     use gpui_kit::{Entity, Subscription, TestAppContext};
     use kbox_core::{JsOutput, JvmOutput};
 
@@ -387,6 +379,10 @@ mod tests {
     struct FakeControl(Sender<RunOutput>);
 
     impl RunControl for FakeControl {
+        fn take_stdin(&mut self) -> Option<Box<dyn std::io::Write + Send>> {
+            None
+        }
+
         fn write_stdin(&mut self, text: &str) -> std::io::Result<()> {
             self.0.try_send(RunOutput::Stdout(text.into())).unwrap();
             Ok(())

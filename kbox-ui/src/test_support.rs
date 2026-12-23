@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use gpui_kit::App;
 use kbox_compilers::{CompilerStore, CompilersError, ReleaseSource, RemoteRelease};
+use kbox_program_runner::RunFn;
 
 use crate::AppState;
 use crate::app_state::AppConfig;
-use crate::model::session::RunFn;
 
 /// A release source that never reaches the network and lists nothing.
 struct OfflineReleases;
