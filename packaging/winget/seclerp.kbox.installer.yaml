@@ -4,12 +4,14 @@ InstallerType: zip
 ArchiveBinariesDependOnPath: true
 Commands:
   - kbox
+  - kbox-mcp
 Installers:
   - Architecture: x64
     InstallerType: zip
     NestedInstallerType: portable
     NestedInstallerFiles:
       - RelativeFilePath: kbox-{{TAG}}-x86_64-pc-windows-msvc\kbox.exe
+      - RelativeFilePath: kbox-{{TAG}}-x86_64-pc-windows-msvc\kbox-mcp.exe
     InstallerUrl: https://github.com/seclerp/kbox/releases/download/{{TAG}}/kbox-{{TAG}}-x86_64-pc-windows-msvc.zip
     InstallerSha256: {{INSTALLER_SHA256}}
 ReleaseDate: {{RELEASE_DATE}}
