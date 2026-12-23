@@ -45,19 +45,19 @@ Runs on a `v*.*.*` tag push, or manually via `workflow_dispatch` (builds every t
 
 | OS | Target | Artifact |
 |---|---|---|
-| Ubuntu | `x86_64-unknown-linux-gnu` | `tar.gz`: binary and session-runner dist |
-| macOS 15 | `aarch64-apple-darwin` | `zip`: `kbox.app` from `scripts/bundle-macos.sh` |
+| Ubuntu | `x86_64-unknown-linux-gnu` | `tar.gz`: `kbox`, `kbox-mcp` and session-runner dist |
+| macOS 15 | `aarch64-apple-darwin` | `zip`: `kbox.app` from `scripts/bundle-macos.sh`, with `kbox-mcp` beside `kbox` |
 | macOS 15 (Intel) | `x86_64-apple-darwin` | `zip`: `kbox.app` |
-| Windows | `x86_64-pc-windows-msvc` | `zip`: binary and session-runner dist |
+| Windows | `x86_64-pc-windows-msvc` | `zip`: `kbox.exe`, `kbox-mcp.exe` and session-runner dist |
 
-Each target runs `./gradlew installDist`, builds `kbox` with `cargo build --release --locked -p kbox-desktop`, packages the result, and uploads it to the GitHub release with the extracted notes. The Windows build links the MSVC runtime statically (`-C target-feature=+crt-static`), so `kbox.exe` runs without the VC++ Redistributable. The Windows leg also renders the winget manifests, runs `winget validate`, and uploads them as the `winget-manifests` workflow artifact.
+Each target runs `./gradlew installDist`, builds `kbox` and `kbox-mcp` with `cargo build --release --locked -p kbox-desktop -p kbox-mcp`, packages the result, and uploads it to the GitHub release with the extracted notes. The Windows build links the MSVC runtime statically (`-C target-feature=+crt-static`), so both executables run without the VC++ Redistributable. The Windows leg also renders the winget manifests, runs `winget validate`, and uploads them as the `winget-manifests` workflow artifact.
 
 ## Package managers
 
 Two jobs publish the release after the builds succeed:
 
 - `bump-homebrew-tap` runs the tap's `scripts/bump.sh` and pushes the updated `Formula/kbox.rb` to `seclerp/homebrew-tap`. It needs the `HOMEBREW_TAP_TOKEN` secret, which is used only to push. Release downloads are public, so `bump.sh` needs no token to read them.
-- `publish-winget` (tags only) installs the `seclerp.kbox` manifest from the `winget-manifests` artifact, checks that `kbox --version` exits with 0 and that `session-runner\bin\kbox-session-runner.bat` sits beside the installed `kbox.exe`, then runs `wingetcreate submit` to open a PR in `microsoft/winget-pkgs`. It needs the `WINGET_TOKEN` secret. The test install passes `--ignore-local-archive-malware-scan` and enables the `LocalArchiveMalwareScanOverride` setting it requires: winget's archive scan for local manifests rejects the bundled Java jars (compressed directory entries, sticky mode bits), and installs from the winget source don't run that scan.
+- `publish-winget` (tags only) installs the `seclerp.kbox` manifest from the `winget-manifests` artifact, checks that `kbox --version` and `kbox-mcp --version` exit with 0 and that `session-runner\bin\kbox-session-runner.bat` sits beside the installed `kbox.exe`, then runs `wingetcreate submit` to open a PR in `microsoft/winget-pkgs`. It needs the `WINGET_TOKEN` secret. The test install passes `--ignore-local-archive-malware-scan` and enables the `LocalArchiveMalwareScanOverride` setting it requires: winget's archive scan for local manifests rejects the bundled Java jars (compressed directory entries, sticky mode bits), and installs from the winget source don't run that scan.
 
 The job skips submission when an open winget-pkgs PR titled `seclerp.kbox <version>` or an existing `manifests/s/seclerp/kbox/<version>` already exists, so a re-run is safe.
 

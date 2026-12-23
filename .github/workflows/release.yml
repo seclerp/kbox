@@ -78,8 +78,8 @@ jobs:
           cd kbox-session-runner
           ./gradlew installDist --no-daemon
 
-      - name: Build Rust Binary (Release)
-        run: cargo build --release --locked --target ${{ matrix.target }} -p kbox-desktop
+      - name: Build Rust Binaries (Release)
+        run: cargo build --release --locked --target ${{ matrix.target }} -p kbox-desktop -p kbox-mcp
         env:
           # The step above already ran installDist, so skip the build script's Gradle run.
           KBOX_SKIP_SESSION_RUNNER_BUILD: "1"
@@ -94,7 +94,7 @@ jobs:
           else
             VERSION="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
           fi
-          ./scripts/bundle-macos.sh --binary "target/${{ matrix.target }}/release/kbox" --version "$VERSION"
+          ./scripts/bundle-macos.sh --binary "target/${{ matrix.target }}/release/kbox" --mcp-binary "target/${{ matrix.target }}/release/kbox-mcp" --version "$VERSION"
           mkdir -p "dist"
           ditto -c -k --sequesterRsrc --keepParent "target/bundle/kbox.app" "dist/${PKG_NAME}.zip"
           echo "ARCHIVE_PATH=dist/${PKG_NAME}.zip" >> "$GITHUB_ENV"
@@ -104,7 +104,7 @@ jobs:
         run: |
           PKG_NAME="kbox-${{ github.ref_name }}-${{ matrix.target }}"
           mkdir -p "dist/${PKG_NAME}/session-runner"
-          cp "target/${{ matrix.target }}/release/kbox" "dist/${PKG_NAME}/"
+          cp "target/${{ matrix.target }}/release/kbox" "target/${{ matrix.target }}/release/kbox-mcp" "dist/${PKG_NAME}/"
           cp -R "kbox-session-runner/build/install/kbox-session-runner/." "dist/${PKG_NAME}/session-runner/"
           cp README.md LICENSE "dist/${PKG_NAME}/"
           tar -czvf "dist/${PKG_NAME}.tar.gz" -C dist "${PKG_NAME}"
@@ -116,7 +116,7 @@ jobs:
         run: |
           $pkgName = "kbox-${{ github.ref_name }}-${{ matrix.target }}"
           New-Item -ItemType Directory -Force -Path "dist/$pkgName/session-runner"
-          Copy-Item "target/${{ matrix.target }}/release/kbox.exe" -Destination "dist/$pkgName/"
+          Copy-Item "target/${{ matrix.target }}/release/kbox.exe", "target/${{ matrix.target }}/release/kbox-mcp.exe" -Destination "dist/$pkgName/"
           Copy-Item -Recurse "kbox-session-runner/build/install/kbox-session-runner/*" -Destination "dist/$pkgName/session-runner/"
           Copy-Item "README.md", "LICENSE" -Destination "dist/$pkgName/"
           Compress-Archive -Path "dist/$pkgName" -DestinationPath "dist/$pkgName.zip"
@@ -322,6 +322,8 @@ jobs:
           if (-not (Test-Path -LiteralPath $runner)) { throw "session-runner not found beside kbox.exe: $runner" }
           & kbox --version
           if ($LASTEXITCODE -ne 0) { throw "kbox --version exited with $LASTEXITCODE." }
+          & kbox-mcp --version
+          if ($LASTEXITCODE -ne 0) { throw "kbox-mcp --version exited with $LASTEXITCODE." }
 
       - name: Submit to winget-pkgs
         if: steps.check.outputs.submit == 'true'
