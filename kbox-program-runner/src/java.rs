@@ -54,7 +54,7 @@ fn run_java(args: &[OsString], cwd: &Path, out: Sender<RunOutput>) -> Result<Run
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runner::process::test_support::manifest_jar;
+    use crate::process::test_support::manifest_jar;
 
     /// Why `run_jvm` refused to start `main_jar`.
     fn start_error(main_jar: PathBuf, stdlib: Option<&Path>) -> RunError {
@@ -63,9 +63,7 @@ mod tests {
             main_jar,
             jars: vec![],
         };
-        run_jvm(&jvm, stdlib, tx)
-            .err()
-            .expect("the program must not start")
+        run_jvm(&jvm, stdlib, tx).expect_err("the program must not start")
     }
 
     #[test]

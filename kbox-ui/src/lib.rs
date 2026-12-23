@@ -10,7 +10,6 @@ mod log_panel;
 mod model;
 mod outputs_panel;
 mod run_panel;
-mod runner;
 mod source_editor;
 mod status_line;
 mod str_util;

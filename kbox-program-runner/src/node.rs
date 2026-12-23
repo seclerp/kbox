@@ -32,12 +32,13 @@ fn run_node(args: &[OsString], cwd: &Path, out: Sender<RunOutput>) -> Result<Run
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::io::Write as _;
     use std::process::Command;
 
     use async_channel::Receiver;
 
     use super::*;
-    use crate::runner::process::test_support::{collect_until_exit, read_stdout_until};
+    use crate::process::test_support::{collect_until_exit, read_stdout_until};
 
     /// Starts `source` as `main.mjs` with `node`, or `None` when `node` isn't on PATH.
     fn start_node(dir: &Path, source: &str) -> Option<(Running, Receiver<RunOutput>)> {
@@ -96,6 +97,26 @@ mod tests {
         let outputs = collect_until_exit(&rx);
 
         assert!(matches!(outputs.last(), Some(RunOutput::Exited(_))));
+    }
+
+    #[test]
+    fn dropping_the_taken_stdin_lets_a_reader_finish() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let Some((mut running, rx)) = start_node(
+            dir.path(),
+            "let n = 0;\nprocess.stdin.on('data', d => n += d.length);\nprocess.stdin.on('end', () => process.exit(n));",
+        ) else {
+            return;
+        };
+
+        let mut stdin = running.control.take_stdin().expect("stdin is available");
+        stdin.write_all(b"12345").expect("write stdin");
+        drop(stdin);
+        let outputs = collect_until_exit(&rx);
+
+        assert_eq!(outputs.last(), Some(&RunOutput::Exited(Some(5))));
+        assert!(running.control.take_stdin().is_none());
+        assert!(running.control.write_stdin("late").is_err());
     }
 
     #[test]

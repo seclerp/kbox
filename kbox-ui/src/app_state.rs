@@ -7,6 +7,7 @@ use kbox_core::{
     CompilerId, CompilerTarget, KotlinVersion, load_selected_compiler_target,
     load_selected_compiler_version,
 };
+use kbox_program_runner::RunFn;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -15,7 +16,7 @@ use crate::model::FileSystemModel;
 use crate::model::OpenDocumentsModel;
 use crate::model::compiler_catalog::{CompilerCatalogModel, display_name};
 use crate::model::log::LogModel;
-use crate::model::session::{RunFn, SessionModel};
+use crate::model::session::SessionModel;
 
 pub struct AppState {
     pub logs: Entity<LogModel>,
@@ -32,7 +33,7 @@ pub struct AppConfig {
     pub release_source: Arc<dyn ReleaseSource>,
     pub store: CompilerStore,
     pub persist_selection: bool,
-    /// Starts compiled programs; `None` runs them for real with [`crate::runner::run`].
+    /// Starts compiled programs; `None` runs them for real with [`kbox_program_runner::run`].
     pub run: Option<RunFn>,
 }
 
@@ -59,7 +60,7 @@ impl AppState {
         let run = config
             .run
             .clone()
-            .unwrap_or_else(|| Arc::new(crate::runner::run));
+            .unwrap_or_else(|| Arc::new(kbox_program_runner::run));
         let session = cx.new(|_| SessionModel::new(run));
         let local_sources = config.kotlinc_sources.clone();
         let catalog = cx.new(|cx| {

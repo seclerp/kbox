@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 kbox-session-runner-client.workspace = true
+kbox-program-runner.workspace = true
 kbox-core.workspace = true
 kbox-compilers.workspace = true
 gpui-kit.workspace = true
@@ -20,4 +21,3 @@ lsp-types.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
-zip.workspace = true
