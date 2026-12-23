@@ -20,7 +20,7 @@ struct MappedFile {
     line_offset: usize,
 }
 
-/// A diagnostic's position, in its `// FILE` and in the snippet. Lines and columns are 1-based.
+/// A diagnostic's range, in its `// FILE` and in the snippet. Lines and columns are 1-based.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SnippetLocation {
     /// The file's name, as its `// FILE` directive spells it.
@@ -31,20 +31,28 @@ pub struct SnippetLocation {
     pub line: usize,
     /// The column in UTF-16 units, the same in the file and the snippet.
     pub column: usize,
+    /// The snippet line the range ends on.
+    pub end_line: usize,
+    /// The column after the range's last character, in UTF-16 units.
+    pub end_column: usize,
 }
 
 impl SnippetMap {
     /// The snippet position of `location`, or `None` when it isn't in one of the snippet's files.
     ///
-    /// The compiler reports an unknown line or column as 0; it becomes 1.
+    /// The compiler reports an unknown line or column as 0; it becomes 1. A range with an unknown
+    /// end, or one before its start, is empty.
     pub fn locate(&self, location: &DiagnosticLocation) -> Option<SnippetLocation> {
         let file = self.files.get(&location.path)?;
-        let file_line = one_based(location.line);
+        let start = (one_based(location.line), one_based(location.column));
+        let end = (one_based(location.line_end), one_based(location.column_end)).max(start);
         Some(SnippetLocation {
             file: file.name.clone(),
-            file_line,
-            line: file.line_offset + file_line,
-            column: one_based(location.column),
+            file_line: start.0,
+            line: file.line_offset + start.0,
+            column: start.1,
+            end_line: file.line_offset + end.0,
+            end_column: end.1,
         })
     }
 }
@@ -96,6 +104,8 @@ mod tests {
             file_line,
             line,
             column,
+            end_line: line,
+            end_column: column,
         }
     }
 
@@ -162,6 +172,30 @@ mod tests {
             saved.snippet_map().locate(&location),
             Some(located("a.kt", 1, 2, 1))
         );
+    }
+
+    #[test]
+    fn range_ends_move_with_their_file() {
+        let (_dir, saved) = save("// FILE: a.kt\nval x = 1\n// FILE: b.kt\nval y = 2\n\n");
+        let map = saved.snippet_map();
+        let end_of = |line_end, column_end| {
+            let location = DiagnosticLocation {
+                line_end,
+                column_end,
+                ..at(&saved.sources_of("main")[1], 1, 5)
+            };
+            let located = map.locate(&location).expect("mapped");
+            (located.end_line, located.end_column)
+        };
+
+        assert_eq!(end_of(1, 6), (4, 6));
+        assert_eq!(
+            end_of(2, 1),
+            (5, 1),
+            "a later line may end at a lower column"
+        );
+        assert_eq!(end_of(0, 0), (4, 5), "an unknown end is the start");
+        assert_eq!(end_of(1, 2), (4, 5), "an end before the start is the start");
     }
 
     #[test]

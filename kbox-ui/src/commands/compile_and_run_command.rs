@@ -2,18 +2,21 @@ use std::collections::BTreeMap;
 
 use anyhow::Error;
 use async_trait::async_trait;
-use gpui_kit::AsyncApp;
+use gpui_kit::{AsyncApp, Entity};
 use kbox_core::CompilerPhase;
 
 use super::Command;
 use super::compile_command::{CompileOutcome, compile_snippet};
 use crate::AppState;
 use crate::model::session::SessionKind;
+use crate::source_editor::Diagnostics;
 
 /// Compiles the snippet, then hands the program it produced to the session to run.
 pub struct CompileAndRunCommand {
     pub code: String,
     pub args: BTreeMap<CompilerPhase, Vec<String>>,
+    /// Receives what the compiler reports about the snippet.
+    pub diagnostics: Entity<Diagnostics>,
 }
 
 #[async_trait(?Send)]
@@ -26,7 +29,15 @@ impl Command for CompileAndRunCommand {
             return Ok(());
         };
 
-        let result = match compile_snippet(self.code.clone(), self.args.clone(), cancel, cx).await {
+        let result = match compile_snippet(
+            self.code.clone(),
+            self.args.clone(),
+            &self.diagnostics,
+            cancel,
+            cx,
+        )
+        .await
+        {
             Ok(CompileOutcome::Succeeded(output)) => {
                 // JVM programs run against the compiler's stdlib jar. The version and target
                 // selectors are disabled during a session, so this is the compiler that just
@@ -60,7 +71,7 @@ mod tests {
     use gpui_kit::{Subscription, TestAppContext};
 
     use super::*;
-    use crate::commands::compile_command::tests::{execute_with_logs, poll_until};
+    use crate::commands::compile_command::tests::{execute_with_logs, new_diagnostics, poll_until};
     use crate::model::log::LogLevel;
     use crate::model::session::{ConsoleStream, SessionEvent, SessionStage, SessionState};
     use crate::test_support::init_app_state;
@@ -79,10 +90,11 @@ mod tests {
         (events, subscription)
     }
 
-    fn hello() -> CompileAndRunCommand {
+    fn hello(cx: &mut TestAppContext) -> CompileAndRunCommand {
         CompileAndRunCommand {
             code: r#"fun main() { println("Hello") }"#.into(),
             args: BTreeMap::new(),
+            diagnostics: new_diagnostics(cx),
         }
     }
 
@@ -90,7 +102,8 @@ mod tests {
     fn missing_compiler_leaves_log_error_and_does_not_run(cx: &mut TestAppContext) {
         cx.update(|cx| init_app_state(None, cx));
         let (events, _subscription) = record_session(cx);
-        let (result, logs) = execute_with_logs(hello(), cx);
+        let command = hello(cx);
+        let (result, logs) = execute_with_logs(command, cx);
         let error = result.expect_err("no compiler selected");
         assert!(
             logs.iter().any(
@@ -128,7 +141,8 @@ mod tests {
 
         cx.update(|cx| init_app_state(Some(sources.into()), cx));
         let (events, _subscription) = record_session(cx);
-        let (result, _) = execute_with_logs(hello(), cx);
+        let command = hello(cx);
+        let (result, _) = execute_with_logs(command, cx);
         result.expect("compilation should succeed");
         poll_until(cx, || {
             events.borrow().last() == Some(&SessionEvent::StateChanged(SessionState::Idle))
@@ -157,7 +171,8 @@ mod tests {
             return;
         }
         let (events, _subscription) = record_session(cx);
-        let (result, _) = execute_with_logs(hello(), cx);
+        let command = hello(cx);
+        let (result, _) = execute_with_logs(command, cx);
         result.expect("compilation should succeed");
         poll_until(cx, || {
             events.borrow().last() == Some(&SessionEvent::StateChanged(SessionState::Idle))
@@ -202,13 +217,12 @@ fun greeting() = \"Hello\"
 fun main() { println(greeting()) }
 ";
         let (events, _subscription) = record_session(cx);
-        let (result, _) = execute_with_logs(
-            CompileAndRunCommand {
-                code: code.into(),
-                args: BTreeMap::new(),
-            },
-            cx,
-        );
+        let command = CompileAndRunCommand {
+            code: code.into(),
+            args: BTreeMap::new(),
+            diagnostics: new_diagnostics(cx),
+        };
+        let (result, _) = execute_with_logs(command, cx);
         result.expect("compilation should succeed");
         poll_until(cx, || {
             events.borrow().last() == Some(&SessionEvent::StateChanged(SessionState::Idle))

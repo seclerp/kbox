@@ -2,6 +2,7 @@ use super::Command;
 use crate::AppState;
 use crate::model::log::{LogModel, SnippetLink};
 use crate::model::session::{CompileCancel, SessionKind};
+use crate::source_editor::{Diagnostics, editor_diagnostics};
 use anyhow::{Error, anyhow};
 use async_trait::async_trait;
 use gpui_kit::{AppContext, AsyncApp, Context, Entity};
@@ -20,6 +21,8 @@ pub struct CompileCommand {
     pub code: String,
     /// Custom compiler args per pipeline stage.
     pub args: BTreeMap<CompilerPhase, Vec<String>>,
+    /// Receives what the compiler reports about the snippet.
+    pub diagnostics: Entity<Diagnostics>,
 }
 
 #[async_trait(?Send)]
@@ -31,7 +34,14 @@ impl Command for CompileCommand {
         else {
             return Ok(());
         };
-        let result = compile_snippet(self.code.clone(), self.args.clone(), cancel, cx).await;
+        let result = compile_snippet(
+            self.code.clone(),
+            self.args.clone(),
+            &self.diagnostics,
+            cancel,
+            cx,
+        )
+        .await;
         session.update(cx, |session, cx| session.finish(cx));
         result.map(|_| ())
     }
@@ -46,6 +56,7 @@ pub(super) enum CompileOutcome {
 pub(super) async fn compile_snippet(
     code: String,
     args: BTreeMap<CompilerPhase, Vec<String>>,
+    diagnostics: &Entity<Diagnostics>,
     cancel: Arc<CompileCancel>,
     cx: &mut AsyncApp,
 ) -> Result<CompileOutcome, Error> {
@@ -54,10 +65,11 @@ pub(super) async fn compile_snippet(
         logs.clear(cx);
         logs.info("Starting compilation…", cx);
     });
+    diagnostics.update(cx, |diagnostics, cx| diagnostics.clear(cx));
     // Switches away from a compiler whose files were removed since it was selected.
     cx.update(AppState::refresh_compilers).await;
 
-    match run_pipeline(code, args, cancel.clone(), &logs, cx).await {
+    match run_pipeline(code.clone(), args, cancel.clone(), &logs, cx).await {
         Ok(Some((compiled, output_dir))) if !cancel.is_cancelled() => {
             logs.update(cx, |logs, cx| {
                 for report in &compiled.reports {
@@ -73,6 +85,8 @@ pub(super) async fn compile_snippet(
                     }
                 }
             });
+            let items = editor_diagnostics(&code, &compiled);
+            diagnostics.update(cx, |diagnostics, cx| diagnostics.set(code, items, cx));
             Ok(match compiled.output {
                 Some(output) => CompileOutcome::Succeeded(output),
                 None => CompileOutcome::Failed,
@@ -221,8 +235,11 @@ pub(super) mod tests {
     use crate::commands::Command;
     use crate::model::log::{LogEntry, LogEvent, LogLevel, SnippetLink};
     use crate::model::session::{SessionEvent, SessionStage, SessionState};
+    use crate::source_editor::Diagnostics;
     use crate::test_support::{init_app_state, init_app_state_in, install_fake_release};
-    use gpui_kit::TestAppContext;
+    use gpui_kit::component::highlighter::{Diagnostic, DiagnosticSeverity as EditorSeverity};
+    use gpui_kit::component::input::Position;
+    use gpui_kit::{AppContext as _, Entity, TestAppContext};
     use kbox_core::{
         CompilerDiagnostic, CompilerTarget, DiagnosticLocation, DiagnosticSeverity,
         SnippetLocation, SnippetMap,
@@ -276,6 +293,8 @@ pub(super) mod tests {
                 file_line: 2,
                 line: 8,
                 column: 3,
+                end_line: 8,
+                end_column: 3,
             }
         );
     }
@@ -307,13 +326,16 @@ pub(super) mod tests {
 
     /// Runs a compile against the already initialized [`AppState`].
     fn execute_compile(cx: &mut TestAppContext) -> (Result<(), anyhow::Error>, Vec<LogEntry>) {
-        execute_with_logs(
-            CompileCommand {
-                code: "fun main() {}".to_string(),
-                args: BTreeMap::new(),
-            },
-            cx,
-        )
+        let command = CompileCommand {
+            code: "fun main() {}".to_string(),
+            args: BTreeMap::new(),
+            diagnostics: new_diagnostics(cx),
+        };
+        execute_with_logs(command, cx)
+    }
+
+    pub(in crate::commands) fn new_diagnostics(cx: &mut TestAppContext) -> Entity<Diagnostics> {
+        cx.update(|cx| cx.new(|_| Diagnostics::default()))
     }
 
     pub(in crate::commands) fn execute_with_logs(
@@ -397,6 +419,85 @@ pub(super) mod tests {
             ),
             "expected an Error log entry matching '{error:#}', got: {entries:?}"
         );
+    }
+
+    #[gpui_kit::test]
+    fn a_compile_that_fails_to_start_clears_old_diagnostics(cx: &mut TestAppContext) {
+        cx.update(|cx| init_app_state(None, cx));
+        let diagnostics = new_diagnostics(cx);
+        let code = "fun main() {}".to_string();
+        diagnostics.update(cx, |diagnostics, cx| {
+            let old = Diagnostic::new(Position::new(0, 0)..Position::new(0, 3), "old");
+            diagnostics.set(code.clone(), vec![old], cx);
+        });
+
+        let command = CompileCommand {
+            code,
+            args: BTreeMap::new(),
+            diagnostics: diagnostics.clone(),
+        };
+        let (result, _) = execute_with_logs(command, cx);
+
+        result.expect_err("no compiler selected");
+        assert_eq!(cx.read(|cx| diagnostics.read(cx).items().to_vec()), []);
+    }
+
+    /// Needs a Kotlin dist, so it is gated on `KOTLINC_SOURCES`.
+    #[gpui_kit::test]
+    fn reports_snippet_errors_with_a_real_kotlinc(cx: &mut TestAppContext) {
+        let Some(sources) = std::env::var_os(kbox_core::env::KOTLINC_SOURCES) else {
+            return;
+        };
+        let code = "\
+// FILE: lib.kt
+fun hello() {
+    println2(\"Hello, world!\")
+}
+
+// FILE: main.kt
+fun main() {
+  hello1()
+}
+";
+        for target in [CompilerTarget::Js, CompilerTarget::Jvm] {
+            cx.update(|cx| {
+                init_app_state(Some(PathBuf::from(&sources)), cx);
+                let compiler = AppState::global(cx).compiler.clone();
+                compiler.update(cx, |compiler, cx| compiler.activate_target(target, cx));
+            });
+            let diagnostics = new_diagnostics(cx);
+            let command = CompileCommand {
+                code: code.to_string(),
+                args: BTreeMap::new(),
+                diagnostics: diagnostics.clone(),
+            };
+            let (result, entries) = execute_with_logs(command, cx);
+            result.expect("a failed compilation is not a command failure");
+
+            let reported: Vec<_> = cx.read(|cx| {
+                let diagnostics = diagnostics.read(cx);
+                assert_eq!(diagnostics.code(), code);
+                diagnostics
+                    .items()
+                    .iter()
+                    .map(|item| (item.severity, item.range.clone()))
+                    .collect()
+            });
+            assert_eq!(
+                reported,
+                [
+                    (
+                        EditorSeverity::Error,
+                        Position::new(2, 4)..Position::new(2, 12)
+                    ),
+                    (
+                        EditorSeverity::Error,
+                        Position::new(7, 2)..Position::new(7, 8)
+                    ),
+                ],
+                "{target:?}: {entries:?}"
+            );
+        }
     }
 
     #[gpui_kit::test]
@@ -493,13 +594,12 @@ pub(super) mod tests {
             compiler.update(cx, |compiler, cx| compiler.activate_target(target, cx));
         });
 
-        let (result, entries) = execute_with_logs(
-            CompileCommand {
-                code: code.to_string(),
-                args: BTreeMap::new(),
-            },
-            cx,
-        );
+        let command = CompileCommand {
+            code: code.to_string(),
+            args: BTreeMap::new(),
+            diagnostics: new_diagnostics(cx),
+        };
+        let (result, entries) = execute_with_logs(command, cx);
 
         result.expect("compilation should succeed");
         let output = entries
