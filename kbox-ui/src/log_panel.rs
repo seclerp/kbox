@@ -20,7 +20,7 @@ use gpui_kit::{
 use lsp_types::{LocationLink, ShowDocumentParams, Uri};
 
 use crate::model::log::{LogEntry, LogEvent, LogLevel, SnippetLink};
-use crate::str_util::{find_paths, find_urls, path_to_file_url};
+use crate::str_util::{find_paths, find_urls, path_to_file_url, zero_based_position};
 use crate::{AppState, theme};
 
 /// Byte width of the `level: ` prefix column. The prefix is pure ASCII.
@@ -150,8 +150,7 @@ impl LogPanel {
             add_link(path, &url, Position::default());
         }
         if let Some(SnippetLink { range, location }) = &entry.link {
-            let zero_based = |n: usize| u32::try_from(n.saturating_sub(1)).unwrap_or(u32::MAX);
-            let position = Position::new(zero_based(location.line), zero_based(location.column));
+            let position = zero_based_position(location.line, location.column);
             add_link(range.clone(), SNIPPET_URI, position);
         }
 
@@ -450,6 +449,8 @@ mod tests {
                                 file_line: 2,
                                 line: 8,
                                 column: 3,
+                                end_line: 8,
+                                end_column: 9,
                             },
                         }),
                     },

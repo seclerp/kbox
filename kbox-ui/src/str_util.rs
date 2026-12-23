@@ -1,8 +1,10 @@
 //! String scanners for the log panel: URL and absolute-path detection, and
 //! the conversion of a found target into something the platform can open.
-//! Also converts compiler columns to editor columns.
+//! Also converts compiler positions to editor positions.
 
 use std::ops::Range;
+
+use gpui_kit::component::input::Position;
 
 /// Byte ranges of `http(s)://…` URLs in `s`, for styling and click hit-testing.
 ///
@@ -90,6 +92,12 @@ pub fn path_to_file_url(path: &str) -> String {
         }
     }
     url
+}
+
+/// The 0-based position of a 1-based `line` and `column`. The column keeps its unit.
+pub fn zero_based_position(line: usize, column: usize) -> Position {
+    let zero_based = |n: usize| u32::try_from(n.saturating_sub(1)).unwrap_or(u32::MAX);
+    Position::new(zero_based(line), zero_based(column))
 }
 
 /// The number of characters of `line` before its UTF-16 offset `utf16_offset`.

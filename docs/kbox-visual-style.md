@@ -105,6 +105,7 @@ Syntax colours sit under `highlight.syntax`: `keyword` (and `boolean`), `functio
 
 - Source, file viewers, Log and Run are all Kit `Editor`s wrapped in `theme::code_text`: borderless, no padding, full height.
 - **Source:** Kotlin highlighting, line numbers, indent guides, 4-space soft tabs, no wrap.
+- **Diagnostics in Source:** after a compile, a wavy underline and a gutter bar on the first line, both in the severity colour (`highlight.error` / `warning` / `info`); a line with several shows the worst. Hovering the underline shows the message. Any edit clears them all.
 - **File viewers:** read-only, line numbers, no wrap, highlighting picked by extension (`mjs`/`cjs` → `js`).
 - **Log:** read-only, wraps, with a fixed `info:` / `warn:` / `err:` / `out:` column coloured `fg` / `warn` / `err` / `dim`. Diagnostics' `file:line:column`, URLs and paths are links. While ⌘ (Ctrl outside macOS) is held they show the hand cursor, and a click opens them; a diagnostic opens at its position in Source.
 - **Run:** wraps. Stdout is `fg`, stderr `err`, kbox's own lines `dim`. The user types input at the end, and Enter sends it.
@@ -144,7 +145,7 @@ Syntax colours sit under `highlight.syntax`: `keyword` (and `boolean`), `functio
 Not built yet. These show where the UI is heading; write the real rules into the sections above when one of them ships.
 
 - Status line: the last compile result and time, problem counts, caret position.
-- Diagnostics in Source: wavy underlines and a gutter marker in the severity colour, problem counts in Outputs.
+- Problem counts in Outputs.
 - Inline hints after a line: the run result or the first diagnostic, at most one per line.
 - Hover cards for meta the tree doesn't print (file size, line count).
 - A `⌘P` palette for files and commands.

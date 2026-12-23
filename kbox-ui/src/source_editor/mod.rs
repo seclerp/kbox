@@ -1,17 +1,20 @@
 mod diagnostics;
 
-pub use diagnostics::Diagnostics;
+use diagnostics::to_editor_position;
+pub use diagnostics::{Diagnostics, editor_diagnostics};
 use gpui_kit::base::{dock::Panel as BasePanel, dock::PanelEvent, h_flex};
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, RopeExt as _, Sizable as _,
+    ActiveTheme as _, Icon, Rope, RopeExt as _, Sizable as _,
     button::{Button, ButtonVariants as _},
     dock::Panel,
-    highlighter::Language,
-    input::{Editor, EditorState, Position, TabSize},
+    highlighter::{Diagnostic, DiagnosticSeverity, Language},
+    input::{
+        Editor, EditorState, GutterDecoration, GutterDecorationCollection, InputEvent, Position,
+        TabSize,
+    },
 };
 use gpui_kit::*;
 
-use crate::str_util::utf16_to_char_offset;
 use crate::theme;
 
 /// Fixed-tab marker (§5.2): `◆` in `acc`, 9 px at the default 16 px base size.
@@ -24,6 +27,8 @@ const TEMPLATE: &str = "fun main() {\n  println(\"Hello, world!\")\n}";
 pub struct SourceEditorPanel {
     pub(crate) editor: Entity<EditorState>,
     diagnostics: Entity<Diagnostics>,
+    /// A bar next to the line number of every diagnostic.
+    diagnostic_marks: GutterDecorationCollection,
     title: SharedString,
     active: bool,
     _subscriptions: Vec<Subscription>,
@@ -53,20 +58,24 @@ impl SourceEditorPanel {
         });
 
         let diagnostics = cx.new(|_| Diagnostics::default());
-        let _subscriptions = vec![cx.observe(&diagnostics, |this, diagnostics, cx| {
-            let items = diagnostics.read(cx).items().to_vec();
-            this.editor.update(cx, |state, cx| {
-                if let Some(set) = state.diagnostics_mut() {
-                    set.clear();
-                    set.extend(items);
+        let diagnostic_marks = editor.update(cx, |state, cx| {
+            state.create_gutter_decorations_collection(Vec::new(), cx)
+        });
+        let _subscriptions = vec![
+            cx.observe(&diagnostics, |this, _, cx| this.show_diagnostics(cx)),
+            // Their ranges don't fit the edited text.
+            cx.subscribe(&editor, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.diagnostics
+                        .update(cx, |diagnostics, cx| diagnostics.clear(cx));
                 }
-                cx.notify();
-            });
-        })];
+            }),
+        ];
 
         Self {
             editor,
             diagnostics,
+            diagnostic_marks,
             title: "Source".into(),
             active: false,
             _subscriptions,
@@ -90,14 +99,7 @@ impl SourceEditorPanel {
     /// one inside.
     pub fn go_to(&mut self, position: Position, window: &mut Window, cx: &mut Context<Self>) {
         self.editor.update(cx, |editor, cx| {
-            let text = editor.text();
-            let row = (position.line as usize).min(text.lines_len().saturating_sub(1));
-            let character =
-                utf16_to_char_offset(text.slice_line(row).chars(), position.character as usize);
-            let position = Position::new(
-                u32::try_from(row).unwrap_or(u32::MAX),
-                u32::try_from(character).unwrap_or(u32::MAX),
-            );
+            let position = to_editor_position(editor.text(), position);
             editor.set_cursor_position(position, window, cx);
         });
     }
@@ -133,16 +135,58 @@ impl SourceEditorPanel {
         self.reset_to_template(window, cx);
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "compile diagnostics are not wired into the editor yet; only tests feed it"
-        )
-    )]
+    /// The diagnostics shown in the editor. A compile fills them; an edit clears them.
     pub fn diagnostics(&self) -> &Entity<Diagnostics> {
         &self.diagnostics
     }
+
+    /// Copies the diagnostics into the editor, or none when they were reported for another text,
+    /// e.g. one edited while it compiled.
+    fn show_diagnostics(&self, cx: &mut Context<Self>) {
+        let diagnostics = self.diagnostics.read(cx);
+        let items = if diagnostics.code() == self.code(cx) {
+            diagnostics.items().to_vec()
+        } else {
+            Vec::new()
+        };
+        let marks = diagnostic_marks(self.editor.read(cx).text(), &items, cx);
+        self.editor.update(cx, |state, cx| {
+            if let Some(set) = state.diagnostics_mut() {
+                set.clear();
+                set.extend(items);
+            }
+            // An open hover message may belong to a diagnostic that is gone.
+            state.clear_diagnostic_popover(cx);
+            cx.notify();
+        });
+        self.diagnostic_marks.set(marks, cx);
+    }
+}
+
+/// A gutter mark on the first line of every diagnostic, in its underline's colour.
+fn diagnostic_marks(text: &Rope, items: &[Diagnostic], cx: &App) -> Vec<GutterDecoration> {
+    let mut items: Vec<&Diagnostic> = items.iter().collect();
+    // Later marks cover earlier ones, so the worst problem of a line comes last.
+    items.sort_by_key(|item| match item.severity {
+        DiagnosticSeverity::Hint => 0,
+        DiagnosticSeverity::Info => 1,
+        DiagnosticSeverity::Warning => 2,
+        DiagnosticSeverity::Error => 3,
+    });
+    let colors = &cx.theme().highlight_theme.style.status;
+    items
+        .into_iter()
+        .map(|item| {
+            let line_start = text.line_start_offset(item.range.start.line as usize);
+            let color = match item.severity {
+                DiagnosticSeverity::Hint => colors.hint(cx),
+                DiagnosticSeverity::Info => colors.info(cx),
+                DiagnosticSeverity::Warning => colors.warning(cx),
+                DiagnosticSeverity::Error => colors.error(cx),
+            };
+            GutterDecoration::new(line_start..line_start + 1).with_color(color)
+        })
+        .collect()
 }
 
 impl EventEmitter<PanelEvent> for SourceEditorPanel {}
@@ -203,13 +247,14 @@ mod tests {
 
     use gpui_kit::base::dock::Panel as BasePanel;
     use gpui_kit::component::{
-        highlighter::Diagnostic,
+        ActiveTheme as _, Rope,
+        highlighter::{Diagnostic, DiagnosticSeverity},
         input::{Position, Undo},
     };
     use gpui_kit::test::TestWindowExt as _;
-    use gpui_kit::{AppContext as _, Focusable as _, TestAppContext, WindowOptions};
+    use gpui_kit::{AppContext as _, Entity, Focusable as _, TestAppContext, WindowOptions};
 
-    use super::{SourceEditorPanel, TEMPLATE};
+    use super::{SourceEditorPanel, TEMPLATE, diagnostic_marks};
 
     #[gpui_kit::test]
     fn reset_restores_template(cx: &mut TestAppContext) {
@@ -369,6 +414,7 @@ mod tests {
         let diagnostics = cx.read(|cx| source.read(cx).diagnostics().clone());
         diagnostics.update(cx, |diagnostics, cx| {
             diagnostics.set(
+                TEMPLATE.to_string(),
                 vec![Diagnostic::new(
                     Position::new(0, 0)..Position::new(0, 3),
                     "unresolved reference",
@@ -387,5 +433,107 @@ mod tests {
             .expect("render frame");
         cx.run_until_parked();
         assert_eq!(notifications.get(), 1);
+    }
+
+    /// The number of underlines and gutter marks in the editor.
+    fn shown(source: &Entity<SourceEditorPanel>, cx: &mut TestAppContext) -> (usize, usize) {
+        cx.read(|cx| {
+            let source = source.read(cx);
+            let set = source.editor.read(cx).diagnostics().expect("code editor");
+            (set.len(), source.diagnostic_marks.get_ranges(cx).len())
+        })
+    }
+
+    fn report(source: &Entity<SourceEditorPanel>, code: &str, cx: &mut TestAppContext) {
+        let diagnostics = cx.read(|cx| source.read(cx).diagnostics().clone());
+        let error = Diagnostic::new(Position::new(0, 0)..Position::new(0, 3), "error");
+        diagnostics.update(cx, |diagnostics, cx| {
+            diagnostics.set(code.to_string(), vec![error], cx)
+        });
+        cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn edits_clear_diagnostics(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| SourceEditorPanel::new(None, window, cx))
+            })
+        });
+        cx.run_until_parked();
+        let (window, source) = crate::test_support::ready(opening).expect("open test window");
+
+        report(&source, TEMPLATE, cx);
+        assert_eq!(shown(&source, cx), (1, 1));
+
+        let editor = cx.read(|cx| source.read(cx).editor.clone());
+        editor.update(cx, |editor, cx| {
+            let hovered = editor.diagnostics().and_then(|set| set.for_offset(0));
+            let hovered = hovered.expect("reported at the start").clone();
+            editor.present_diagnostic(hovered, cx);
+        });
+
+        cx.update_window(window, |_, window, cx| {
+            let editor = source.read(cx).editor.clone();
+            editor.update(cx, |editor, cx| editor.insert(" ", window, cx));
+        })
+        .expect("update test window");
+        cx.run_until_parked();
+        assert_eq!(shown(&source, cx), (0, 0), "typing");
+        assert!(
+            cx.read(|cx| editor.read(cx).diagnostic_popover().is_none()),
+            "the hover message closes with its diagnostic"
+        );
+
+        let code = cx.read(|cx| source.read(cx).code(cx));
+        report(&source, &code, cx);
+        assert_eq!(shown(&source, cx), (1, 1));
+
+        cx.update_window(window, |_, window, cx| {
+            source.update(cx, |source, cx| source.reset_to_template(window, cx));
+        })
+        .expect("update test window");
+        cx.run_until_parked();
+        assert_eq!(shown(&source, cx), (0, 0), "reset to template");
+    }
+
+    #[gpui_kit::test]
+    fn diagnostics_of_another_text_are_not_shown(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| SourceEditorPanel::new(None, window, cx))
+            })
+        });
+        cx.run_until_parked();
+        let (_, source) = crate::test_support::ready(opening).expect("open test window");
+
+        report(&source, "fun old() {}", cx);
+
+        assert_eq!(shown(&source, cx), (0, 0));
+    }
+
+    #[gpui_kit::test]
+    fn the_worst_problem_of_a_line_marks_the_gutter(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let at = |line, column, severity| {
+            Diagnostic::new(
+                Position::new(line, column)..Position::new(line, column + 1),
+                "problem",
+            )
+            .with_severity(severity)
+        };
+        let items = [
+            at(1, 0, DiagnosticSeverity::Error),
+            at(1, 2, DiagnosticSeverity::Warning),
+        ];
+
+        cx.read(|cx| {
+            let marks = diagnostic_marks(&Rope::from("ab\ncde"), &items, cx);
+            let last = marks.last().expect("two marks");
+            let error = cx.theme().highlight_theme.style.status.error(cx);
+            assert_eq!((last.range().clone(), last.color()), (3..4, Some(error)));
+        });
     }
 }

@@ -333,7 +333,9 @@ impl Workspace {
         if AppState::global(cx).session.read(cx).state() != SessionState::Idle {
             return;
         }
-        let code = self.source.read(cx).code(cx);
+        let source = self.source.read(cx);
+        let code = source.code(cx);
+        let diagnostics = source.diagnostics().clone();
         let args = self
             .args_editors
             .iter()
@@ -343,10 +345,22 @@ impl Workspace {
             })
             .collect();
         match kind {
-            SessionKind::Compile => CommandDispatcher::dispatch(CompileCommand { code, args }, cx),
-            SessionKind::CompileAndRun => {
-                CommandDispatcher::dispatch(CompileAndRunCommand { code, args }, cx)
-            }
+            SessionKind::Compile => CommandDispatcher::dispatch(
+                CompileCommand {
+                    code,
+                    args,
+                    diagnostics,
+                },
+                cx,
+            ),
+            SessionKind::CompileAndRun => CommandDispatcher::dispatch(
+                CompileAndRunCommand {
+                    code,
+                    args,
+                    diagnostics,
+                },
+                cx,
+            ),
         }
     }
 
