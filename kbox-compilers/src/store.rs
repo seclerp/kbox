@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kbox_core::KotlinVersion;
 use serde::{Deserialize, Serialize};
@@ -15,6 +15,12 @@ const RELEASE_DIR_PREFIX: &str = "release-";
 const RELEASES_CACHE_FILE: &str = "releases.json";
 
 static UNIQUE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// How old a partial install must be before it counts as abandoned.
+///
+/// Longer than any real install: the download's network timeout is 10 minutes, unpacking takes
+/// seconds.
+const PARTIAL_MAX_AGE: Duration = Duration::from_secs(60 * 60);
 
 /// A compiler release that is fully installed and can be selected.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,9 +122,28 @@ impl CompilerStore {
     }
 
     /// Removes leftover partial installs from interrupted or cancelled downloads.
+    ///
+    /// Partial installs younger than [`PARTIAL_MAX_AGE`] are kept: another kbox process may still
+    /// be writing them.
     pub fn clean_partials(&self) {
-        let _ = fs::remove_dir_all(self.partial_dir());
+        self.remove_partials_older_than(PARTIAL_MAX_AGE);
         self.remove_unmarked_release_dirs();
+    }
+
+    fn remove_partials_older_than(&self, max_age: Duration) {
+        let Ok(entries) = fs::read_dir(self.partial_dir()) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            // A modification time in the future counts as age zero.
+            let age = entry
+                .metadata()
+                .and_then(|metadata| metadata.modified())
+                .map(|modified| modified.elapsed().unwrap_or_default());
+            if age.is_ok_and(|age| age >= max_age) {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
     }
 
     fn remove_unmarked_release_dirs(&self) {
@@ -222,13 +247,18 @@ mod tests {
         let installed = make_installed(&store, "2.2.0");
         let stale_release = store.root().join("release-2.1.0");
         fs::create_dir_all(stale_release.join("kotlinc")).expect("stale release");
-        fs::create_dir_all(store.partial_dir().join("abc")).expect("partial");
+        let partial = store.partial_dir().join("abc");
+        fs::create_dir_all(&partial).expect("partial");
 
         store.clean_partials();
 
         assert!(installed.is_dir(), "marked release must be kept");
         assert!(!stale_release.exists(), "unmarked release must be removed");
-        assert!(!store.partial_dir().exists(), "partial dir must be removed");
+        assert!(partial.is_dir(), "a fresh partial may still be in use");
+
+        store.remove_partials_older_than(Duration::ZERO);
+
+        assert!(!partial.exists(), "an old partial must be removed");
     }
 
     #[test]

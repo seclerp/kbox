@@ -68,10 +68,14 @@ pub fn install_release(
     fs::write(extract_dir.join(MARKER_FILE), marker.to_string())?;
 
     let target = store.release_dir(&release.version);
-    if target.exists() {
-        fs::remove_dir_all(&target)?;
+    // Another kbox process may have installed the same release meanwhile, and may be compiling
+    // with it: keep that one.
+    if !target.join(MARKER_FILE).is_file() {
+        if target.exists() {
+            fs::remove_dir_all(&target)?;
+        }
+        fs::rename(&extract_dir, &target)?;
     }
-    fs::rename(&extract_dir, &target)?;
     guard.disarm();
     let _ = fs::remove_dir_all(&work_dir);
 
@@ -293,6 +297,33 @@ mod tests {
             .expect("partial dir exists")
             .next()
             .is_none()
+    }
+
+    #[test]
+    fn install_keeps_a_release_another_process_finished_first() {
+        let dir = tempdir().expect("tempdir");
+        let store = CompilerStore::new(dir.path().to_path_buf());
+        let theirs = store.release_dir(&KotlinVersion::parse("2.2.0").expect("version"));
+        fs::create_dir_all(&theirs).expect("release dir");
+        fs::write(theirs.join(MARKER_FILE), "theirs").expect("marker");
+        let source = FakeSource {
+            zip: valid_zip("2.2.0-release-1"),
+            sha256: None,
+        };
+
+        let installed = install_release(
+            &source,
+            &store,
+            &remote_release("2.2.0", false),
+            &mut |_| {},
+            &AtomicBool::new(false),
+        )
+        .expect("install");
+
+        assert_eq!(installed.root, theirs);
+        let marker = fs::read_to_string(theirs.join(MARKER_FILE)).expect("marker");
+        assert_eq!(marker, "theirs");
+        assert!(partial_dir_is_empty(&store));
     }
 
     #[test]
