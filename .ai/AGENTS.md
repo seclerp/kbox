@@ -1,7 +1,8 @@
 # kbox — Agent Instructions
 
 kbox is a Kotlin/JS compiler playground: a Rust gpui TUI/CLI (`kbox`) talking to a Kotlin/JVM
-compiler runner: one short-lived process per Run, JSON lines over stdio.
+compiler runner: one short-lived process per Run, JSON lines over stdio. `kbox-mcp` offers the same
+to AI agents over MCP, without a window.
 
 ## Layout
 
@@ -14,9 +15,12 @@ paths — the opened project root may be the repo root or `kbox-session-runner/`
 | `kbox-core/` | Compiler model, shared domain types | Rust |
 | `kbox-ui/` | gpui workbench UI | Rust |
 | `kbox-desktop/` | `kbox` binary, CLI entry | Rust |
+| `kbox-mcp/` | `kbox-mcp` binary: headless MCP server for AI agents, no GPUI | Rust |
+| `kbox-program-runner/` | Runs compiled programs with Node.js or Java | Rust |
 | `kbox-session-runner-client/` | Compiler runner client and wire contract owner (`wire.rs`), compiler-jar flag reader | Rust |
 | `kbox-session-runner/` | Kotlin/JVM compiler runner (Gradle, JDK 21, `dev.kbox.session.runner`) | Kotlin |
 | `third_party/gpui-kit` | Vendored fork of gpui-kit (git submodule, `kbox` branch) | vendored |
+| `skills/kbox/` | Agent skill for `kbox-mcp`, in the generic Agent Skills format | — |
 | `docs/` | Design docs | — |
 
 `target/` and `Cargo.lock` live at the repo root (virtual workspace, edition 2024).
@@ -161,8 +165,13 @@ format close to the commit one (`[]` parts are optional):
 ## Compile and run design
 
 - One branch per side: `kbox_core::compile` is the only place that picks a target's compile steps,
-  `kbox-ui`'s `runner::run` the only place that picks how output runs. Don't add target `match`es
+  `kbox_program_runner::run` the only place that picks how output runs. Don't add target `match`es
   elsewhere.
+- `kbox-mcp` never depends on `kbox-ui` or `gpui-kit`; CI checks it. Code both front ends need goes
+  into a UI-agnostic crate.
+- `kbox-mcp` writes only MCP messages to stdout. Its calls are stateless: they read the desktop app's
+  saved selection for defaults and never write it.
+- Changed a tool, a parameter or a result field of `kbox-mcp`? Update `skills/kbox/` in the same change.
 - Compilation returns typed outputs only (`KlibOutput`, `JsOutput`, `JvmOutput` in a
   `CompilationResult`) and never knows how they run. The run side resolves what running needs,
   e.g. the JVM stdlib.
