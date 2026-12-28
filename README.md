@@ -121,25 +121,15 @@ The **Outputs** panel shows what the compiler wrote: the snippet's `sources/` an
 
 kbox installs a second command, `kbox-mcp`: an [MCP](https://modelcontextprotocol.io) server that compiles and runs Kotlin without opening a window. The [kbox skill](skills/kbox/SKILL.md) teaches agents to use it.
 
-1. Add the skill. This works for Claude Code, Codex, Junie, OpenCode, Pi and other agents that support [Agent Skills](https://agentskills.io):
+Install kbox, then give your agent this prompt:
 
-   ```
-   npx skills add seclerp/kbox
-   ```
+```
+Install the kbox skill from https://github.com/seclerp/kbox/tree/main/skills/kbox at user level, then follow its references/setup.md to set up the MCP server.
+```
 
-   Without `npx`, copy `skills/kbox` to `~/.claude/skills/` for Claude Code, or to `~/.agents/skills/` for the others.
+This is meant for agents that support [Agent Skills](https://agentskills.io), such as Claude Code, Codex, Junie, OpenCode and Pi. To set up the server by hand, see [setup.md](skills/kbox/references/setup.md).
 
-2. Register the server:
-
-   | Agent | How |
-   |---|---|
-   | Claude Code | `claude mcp add --scope user kbox -- kbox-mcp` |
-   | Codex | `codex mcp add kbox -- kbox-mcp` |
-   | OpenCode | `opencode mcp add kbox -- kbox-mcp` |
-   | Pi | `pi mcp add kbox -- kbox-mcp` |
-   | Junie | add `{ "mcpServers": { "kbox": { "command": "kbox-mcp" } } }` to `~/.junie/mcp/mcp.json` |
-
-3. Restart the agent and ask, for example: *"Run this snippet with Kotlin 2.4.21 and 2.5.0 and compare the output."*
+Restart the agent and ask, for example: *"Run this snippet with Kotlin 2.4.21 and 2.5.0 and compare the output."*
 
 Agents can use released compilers or the path of a Kotlin checkout with a built `dist/`. When a release isn't installed, the agent asks you before downloading it; tell it up front if you don't mind. kbox never downloads a compiler unless the agent says you agreed.
 

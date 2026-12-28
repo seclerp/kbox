@@ -18,7 +18,19 @@ It also needs Java 21: `JAVA_HOME`, or `java` on `PATH`.
 
 ## 2. Register the server
 
-Ask the user before changing their agent's configuration.
+Ask the user before changing their agent's configuration. Then register a user-level MCP server in the agent you are running in:
+
+- name: `kbox`
+- transport: stdio
+- command: `kbox-mcp`, no arguments
+
+Use your agent's own command for adding MCP servers if it has one. Otherwise edit its configuration file and keep the existing entries. Don't guess the format: check the command's help or the agent's documentation first.
+
+Afterwards, check that the agent's configuration lists `kbox`.
+
+### Fallback
+
+Use this only if you can't find out how your agent registers MCP servers. It may be out of date.
 
 | Agent | How |
 |---|---|
@@ -27,9 +39,6 @@ Ask the user before changing their agent's configuration.
 | OpenCode | `opencode mcp add kbox -- kbox-mcp` |
 | Pi | `pi mcp add kbox -- kbox-mcp` |
 | Junie | the JSON below in `~/.junie/mcp/mcp.json` |
-| Others | command `kbox-mcp`, no arguments, stdio transport |
-
-Junie, and most other agents with a JSON file:
 
 ```json
 {
@@ -38,8 +47,6 @@ Junie, and most other agents with a JSON file:
   }
 }
 ```
-
-If the file exists, add the `kbox` entry to it.
 
 ## 3. Restart
 
