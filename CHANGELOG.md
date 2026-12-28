@@ -9,6 +9,9 @@
 ### Removed
 - cli: The `--headless` flag, which was reserved and never did anything
 
+### Fixed
+- compilers: Keep running downloads when another kbox starts
+
 ## [0.3.0] - 2026-12-18
 
 ### Added
