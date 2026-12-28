@@ -1,6 +1,8 @@
 # Changelog
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
 ### Added
 - compile: Link Log diagnostics to their position in the snippet (#19)
 - ui: Show compiler diagnostics in the Source editor
@@ -71,7 +73,8 @@ started from. ([#48](https://github.com/seclerp/kbox/issues/48))
 ### Added
 - Initial release of kbox
 
-[Unreleased]: https://github.com/seclerp/kbox/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/seclerp/kbox/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/seclerp/kbox/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/seclerp/kbox/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/seclerp/kbox/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/seclerp/kbox/compare/v0.1.2...v0.1.3
