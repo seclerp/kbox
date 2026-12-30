@@ -10,11 +10,12 @@ Author: Andrii Rublov
 License: MIT
 LicenseUrl: https://github.com/seclerp/kbox/blob/main/LICENSE
 Copyright: Copyright (c) 2026 Andrii Rublov
-ShortDescription: Desktop workbench for Kotlin compiler development
+ShortDescription: Workbench for Kotlin compiler development, with a desktop app and an MCP server for AI agents
 Description: >-
-  kbox is a desktop workbench for Kotlin compiler development. Edit Kotlin
-  snippets, compile them with downloaded Kotlin compiler releases or a local
-  compiler build, inspect the compiler output, and run the result.
+  kbox is a workbench for Kotlin compiler development. Edit Kotlin snippets,
+  compile them with downloaded Kotlin compiler releases or a local compiler
+  build, inspect the compiler output, and run the result. The kbox-mcp command
+  lets AI agents do the same over MCP.
   Java 21 is required for the Kotlin compiler runner. Node.js is optional and
   is needed only to run JavaScript output.
 Moniker: kbox

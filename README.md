@@ -5,21 +5,23 @@
   </picture>
 </p>
 
-<p align="center"><code>kbox</code> is a desktop workbench for Kotlin compiler development.</p>
+<p align="center"><code>kbox</code> is a workbench for Kotlin compiler development: a desktop app for you, an MCP server for your AI agents.</p>
 <p align="center">
   <a href="https://github.com/seclerp/kbox/actions/workflows/ci.yml"><img src="https://github.com/seclerp/kbox/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
 
 <p align="center"><img src="img/showcase.png" width="1100" alt="The kbox workbench with Kotlin source, compiler options, generated JavaScript, and program output"></p>
 
+<p align="center">Ask your agent: <em>"Find which Kotlin version broke this snippet."</em></p>
+
 ## Features
 
+- **Works with AI agents:** over [MCP](#use-with-ai-agents), Claude Code, Codex, Junie and others can compile and run Kotlin, compare compiler versions, and test your local compiler build.
 - Compile and run Kotlin snippets for the JVM, JS, and Wasm (JS and WASI) targets.
 - Multi-file, multi-module snippets with `// FILE:` and `// MODULE:` from the Kotlin compiler test format.
 - Pick a released Kotlin compiler or a [local build](#environment).
 - Set compiler arguments per pipeline stage, with flag suggestions from the selected compiler.
 - Read diagnostics and browse everything the compiler wrote: sources, jars, klibs, JavaScript, Wasm.
-- Let AI agents do the same without a window, over [MCP](#use-with-ai-agents).
 
 ## Installation
 
