@@ -13,7 +13,6 @@ concurrency:
   group: ${{ github.workflow }}
 
 permissions:
-  actions: write
   contents: write
   pull-requests: write
 
@@ -23,7 +22,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      GH_TOKEN: ${{ github.token }}
       BRANCH: deps/vulnerable-crates
     steps:
       - name: Checkout repository
@@ -31,6 +29,7 @@ jobs:
         with:
           ref: main
           submodules: recursive
+          persist-credentials: false
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -42,6 +41,11 @@ jobs:
         run: ./scripts/update-vulnerable-crates.sh
 
       - name: Open an auto-merging pull request
+        env:
+          # A fine-grained PAT for this repository (contents and pull requests: write). CI on a pull
+          # request from the workflow token waits for manual approval, which blocks the auto-merge.
+          GH_TOKEN: ${{ secrets.DEPS_TOKEN }}
+          MERGE_TOKEN: ${{ github.token }}
         run: |
           if git diff --quiet -- Cargo.lock; then
             echo "Cargo.lock needs no update."
@@ -51,6 +55,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -C "$BRANCH"
           git commit -m "deps: Update vulnerable crates" -- Cargo.lock
+          gh auth setup-git
           git push --force origin "$BRANCH"
           if [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
             gh pr create --base main --head "$BRANCH" --title "deps: Update vulnerable crates" --body "### Summary
@@ -59,9 +64,8 @@ jobs:
           ### Verification
           - CI runs on this branch; the PR merges itself when it passes"
           fi
-          gh pr merge "$BRANCH" --auto --rebase
-          # GitHub starts no CI for pull requests opened with the workflow token, so start it here.
-          gh workflow run ci.yml --ref "$BRANCH"
+          # The PAT's owner can bypass the required checks; the workflow token can't.
+          GH_TOKEN="$MERGE_TOKEN" gh pr merge "$BRANCH" --auto --rebase
 
       # Fails when an advisory has no compatible fix and needs a human.
       - name: Audit the updated dependencies
