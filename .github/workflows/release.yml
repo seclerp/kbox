@@ -171,17 +171,16 @@ jobs:
           echo "WINGET_VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "WINGET_MANIFEST_DIR=dist/winget/manifests/s/seclerp/kbox/$VERSION" >> "$GITHUB_ENV"
 
-      - name: Check winget is available
-        id: winget_check
+      # The runner image can ship a winget too old for the templates' ManifestVersion.
+      - name: Update winget
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $missing = $null -eq (Get-Command winget -ErrorAction SilentlyContinue)
-          "missing=$($missing.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-
-      - name: Install winget
-        if: runner.os == 'Windows' && steps.winget_check.outputs.missing == 'true'
-        uses: Cyberboss/install-winget@v1
+          $ErrorActionPreference = 'Stop'
+          Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Scope CurrentUser -Force
+          Repair-WinGetPackageManager -Latest -Force
+          winget --version
+          if ($LASTEXITCODE -ne 0) { throw "winget --version failed, exit code $LASTEXITCODE." }
 
       - name: Validate winget manifests
         if: runner.os == 'Windows'
@@ -265,16 +264,15 @@ jobs:
           "WINGET_VERSION=$($versionDirs[0].Name)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "WINGET_MANIFEST_DIR=$($versionDirs[0].FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
-      - name: Check winget is available
-        id: winget_check
+      # The runner image can ship a winget too old for the templates' ManifestVersion.
+      - name: Update winget
         shell: pwsh
         run: |
-          $missing = $null -eq (Get-Command winget -ErrorAction SilentlyContinue)
-          "missing=$($missing.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-
-      - name: Install winget
-        if: steps.winget_check.outputs.missing == 'true'
-        uses: Cyberboss/install-winget@v1
+          $ErrorActionPreference = 'Stop'
+          Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Scope CurrentUser -Force
+          Repair-WinGetPackageManager -Latest -Force
+          winget --version
+          if ($LASTEXITCODE -ne 0) { throw "winget --version failed, exit code $LASTEXITCODE." }
 
       - name: Skip when the version is already submitted
         id: check
