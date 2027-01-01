@@ -27,6 +27,8 @@
 
 kbox needs Java 21. Node.js is optional and only needed to run programs compiled for the JS and Wasm targets.
 
+Using an AI agent? It can [install kbox for you](#use-with-ai-agents).
+
 ### macOS
 
 ```
@@ -123,13 +125,13 @@ The **Outputs** panel shows what the compiler wrote: the snippet's `sources/` an
 
 kbox installs a second command, `kbox-mcp`: an [MCP](https://modelcontextprotocol.io) server that compiles and runs Kotlin without opening a window. The [kbox skill](skills/kbox/SKILL.md) teaches agents to use it.
 
-Install kbox, then give your agent this prompt:
+Give your agent this prompt. It installs kbox if you don't have it, and asks before installing Java or Node.js:
 
 ```
-Install the kbox skill from https://github.com/seclerp/kbox/tree/main/skills/kbox at user level, then follow its references/setup.md to set up the MCP server.
+Install the kbox skill from https://github.com/seclerp/kbox/tree/main/skills/kbox at user level, then follow its references/setup.md to install kbox and set up its MCP server.
 ```
 
-This is meant for agents that support [Agent Skills](https://agentskills.io), such as Claude Code, Codex, Junie, OpenCode and Pi. To set up the server by hand, see [setup.md](skills/kbox/references/setup.md).
+This is meant for agents that support [Agent Skills](https://agentskills.io), such as Claude Code, Codex, Junie, OpenCode and Pi. To do it by hand, see [setup.md](skills/kbox/references/setup.md).
 
 Restart the agent and ask, for example: *"Run this snippet with Kotlin 2.4.21 and 2.5.0 and compare the output."*
 

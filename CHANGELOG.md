@@ -1,6 +1,9 @@
 # Changelog
 ## [Unreleased]
 
+### Changed
+- mcp: The agent setup prompt also installs kbox, and offers to install Java and Node.js
+
 ## [0.4.0] - 2026-12-28
 
 ### Added

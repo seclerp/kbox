@@ -2,7 +2,7 @@
 name: kbox
 description: Compile and run Kotlin snippets with any Kotlin 2.x compiler, or one built from a local Kotlin checkout, for JVM, JS and Wasm. Use to reproduce a Kotlin compiler bug, check what a snippet prints or which errors it gives, compare compiler versions, try compiler flags, inspect generated JavaScript, Wasm, klibs or bytecode, or test a change to the Kotlin compiler.
 license: MIT
-compatibility: Needs the kbox MCP server (the kbox-mcp command) and Java 21. Node.js is needed to run JS and Wasm programs.
+compatibility: Needs the kbox MCP server (the kbox-mcp command) and Java 21. Node.js is needed to run JS and Wasm programs. references/setup.md covers installing all three.
 ---
 
 # kbox
@@ -16,7 +16,7 @@ kbox compiles and runs Kotlin snippets through four MCP tools. No project or bui
 | `list_compilers` | See installed compilers, their targets and the default one |
 | `list_compiler_args` | Search the flags a compiler accepts |
 
-Your agent may show the tools with a prefix, such as `mcp__kbox__run`. If they are missing, follow [references/setup.md](references/setup.md).
+Your agent may show the tools with a prefix, such as `mcp__kbox__run`. If they are missing, follow [references/setup.md](references/setup.md) to install kbox and register its MCP server.
 
 ## Safety
 
