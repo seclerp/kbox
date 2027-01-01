@@ -2,4 +2,4 @@ PackageIdentifier: seclerp.kbox
 PackageVersion: {{VERSION}}
 DefaultLocale: en-US
 ManifestType: version
-ManifestVersion: 1.9.0
+ManifestVersion: 1.28.0

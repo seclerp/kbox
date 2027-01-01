@@ -16,4 +16,4 @@ Installers:
     InstallerSha256: {{INSTALLER_SHA256}}
 ReleaseDate: {{RELEASE_DATE}}
 ManifestType: installer
-ManifestVersion: 1.9.0
+ManifestVersion: 1.28.0

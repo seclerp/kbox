@@ -27,4 +27,4 @@ Tags:
 {{RELEASE_NOTES}}
 ReleaseNotesUrl: https://github.com/seclerp/kbox/releases/tag/{{TAG}}
 ManifestType: defaultLocale
-ManifestVersion: 1.9.0
+ManifestVersion: 1.28.0
