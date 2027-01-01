@@ -76,7 +76,8 @@ These are hard requirements, not suggestions. CI enforces all of them — don't 
 - Touched Rust code → **always** run `cargo fmt` from the root before finishing, and keep clippy
   warning-free (`-D warnings`).
 - Touched dependencies (`Cargo.toml`, `Cargo.lock`) → **always** run `cargo audit` first
-  (install once: `cargo install cargo-audit`).
+  (install once: `cargo install cargo-audit`). CI doesn't audit: `audit.yml` does, daily, and
+  opens an auto-merging PR that updates only the vulnerable crates.
 - Touched `kbox-session-runner-client/src/wire.rs` → regenerate `Protocol.kt` with the pinned typeshare
   command and commit both. A new method also needs its `RunnerMethod` impl, a `RunnerHandler`
   method and golden samples (`kbox-session-runner/src/test/resources/protocol/`).

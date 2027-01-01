@@ -1,0 +1,68 @@
+name: Audit
+
+# Separate from CI: a new advisory must not fail an unrelated push.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  push:
+    branches: [main]
+    paths: ['**/Cargo.toml', Cargo.lock]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: write
+
+jobs:
+  audit:
+    name: Audit Dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: deps/vulnerable-crates
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          submodules: recursive
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@cargo-audit
+
+      - name: Update vulnerable crates
+        run: ./scripts/update-vulnerable-crates.sh
+
+      - name: Open an auto-merging pull request
+        run: |
+          if git diff --quiet -- Cargo.lock; then
+            echo "Cargo.lock needs no update."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git commit -m "deps: Update vulnerable crates" -- Cargo.lock
+          git push --force origin "$BRANCH"
+          if [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr create --base main --head "$BRANCH" --title "deps: Update vulnerable crates" --body "### Summary
+          - Update the crates \`cargo audit\` reports as vulnerable, and nothing else
+
+          ### Verification
+          - CI runs on this branch; the PR merges itself when it passes"
+          fi
+          gh pr merge "$BRANCH" --auto --rebase
+          # GitHub starts no CI for pull requests opened with the workflow token, so start it here.
+          gh workflow run ci.yml --ref "$BRANCH"
+
+      # Fails when an advisory has no compatible fix and needs a human.
+      - name: Audit the updated dependencies
+        run: cargo audit
