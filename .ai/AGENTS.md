@@ -22,6 +22,7 @@ paths — the opened project root may be the repo root or `kbox-session-runner/`
 | `third_party/gpui-kit` | Vendored fork of gpui-kit (git submodule, `kbox` branch) | vendored |
 | `skills/kbox/` | Agent skill for `kbox-mcp`, in the generic Agent Skills format | — |
 | `docs/` | Design docs | — |
+| `website/` | Site for kbox.seclerp.me: plain HTML, CSS and JS, no build step | — |
 
 `target/` and `Cargo.lock` live at the repo root (virtual workspace, edition 2024).
 There is no Gradle wrapper at the root — run Gradle from `kbox-session-runner/`.

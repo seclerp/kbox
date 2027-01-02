@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>kbox: a workbench for Kotlin compiler development</title>
+  <meta name="description" content="kbox compiles and runs Kotlin snippets and shows you everything the compiler wrote. A desktop app for people who work on the Kotlin compiler, and an MCP server for their agents.">
+  <meta name="theme-color" content="#1b2238">
+  <link rel="canonical" href="https://kbox.seclerp.me/">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="kbox: a workbench for Kotlin compiler development">
+  <meta property="og:description" content="kbox compiles and runs Kotlin snippets and shows you everything the compiler wrote.">
+  <meta property="og:url" content="https://kbox.seclerp.me/">
+  <meta property="og:image" content="https://kbox.seclerp.me/img/card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="preload" href="fonts/JetBrainsMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script>document.documentElement.classList.add('js')</script>
+  <script src="site.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="builds">
+    <a class="version" href="https://github.com/seclerp/kbox/blob/main/CHANGELOG.md" title="Changelog">kbox {{VERSION}}</a>
+    <select id="build" aria-label="Build to download">
+      <option data-tab="macos" value="https://github.com/seclerp/kbox/releases/download/v{{VERSION}}/kbox-v{{VERSION}}-aarch64-apple-darwin.zip">macOS, Apple silicon</option>
+      <option data-tab="macos" value="https://github.com/seclerp/kbox/releases/download/v{{VERSION}}/kbox-v{{VERSION}}-x86_64-apple-darwin.zip">macOS, Intel</option>
+      <option data-tab="windows" value="https://github.com/seclerp/kbox/releases/download/v{{VERSION}}/kbox-v{{VERSION}}-x86_64-pc-windows-msvc.zip">Windows</option>
+      <option data-tab="linux" value="https://github.com/seclerp/kbox/releases/download/v{{VERSION}}/kbox-v{{VERSION}}-x86_64-unknown-linux-gnu.tar.gz">Linux</option>
+    </select>
+    <a class="download" id="download" href="#install">Download</a>
+  </div>
+  <nav>
+    <a href="https://github.com/seclerp/kbox/blob/main/CHANGELOG.md">Changelog</a>
+    <a href="https://github.com/seclerp/kbox">GitHub ↗</a>
+  </nav>
+  <p class="first-launch" id="first-launch" role="status" hidden>
+    kbox.app isn't notarized. On the first launch, right-click it and choose Open.
+    <button type="button">Close</button>
+  </p>
+</header>
+
+<div class="page">
+  <div class="backdrop" aria-hidden="true"></div>
+  <h1 class="logo"><a href="#" aria-label="kbox"><svg viewBox="0 0 288 110" aria-hidden="true"><path fill="#f2e9da" d="M25.92 93.87V16h10.56v43.09h10.77L63.04 35.2h11.95L56.53 63.25l19.42 30.62H63.79L47.36 68.16H36.48v25.71Zm90.03 1.06q-6.62 0-10.88-3.3-4.27-3.31-5.23-9.18v11.42H89.39V16h10.56v16.85l-.22 13.66q.96-5.76 5.28-9.07t10.94-3.31q8.74 0 13.97 5.92t5.23 16.06v16.85q0 10.13-5.23 16.05t-13.97 5.92m-3.74-9.17q5.87 0 9.12-3.04 3.26-3.04 3.26-9.87V56.21q0-6.82-3.26-9.86-3.25-3.04-9.12-3.04-5.65 0-8.96 3.52-3.3 3.52-3.3 9.92v15.57q0 6.4 3.3 9.92 3.31 3.52 8.96 3.52m100.7 8.11 20.8-30.19-19.42-28.48h12.27l10.99 17.17q.74 1.28 1.44 2.67.69 1.39 1.12 2.24.32-.85 1.01-2.24t1.44-2.67l10.99-17.17h12.26L246.4 63.79l20.69 30.08h-12.37l-11.95-18.46q-.74-1.17-1.49-2.72-.75-1.54-1.17-2.5-.54.96-1.28 2.5-.75 1.55-1.6 2.72l-11.95 18.46Z"/><g class="gear" fill="#ffb224"><path fill-rule="evenodd" d="M153.07 62.51a22.93 22.93 0 1 0 45.87 0 22.93 22.93 0 1 0-45.87 0m10.13 0a12.8 12.8 0 1 0 25.6 0 12.8 12.8 0 1 0-25.6 0"/><rect width="11.15" height="12.48" x="170.43" y="31.15" rx="3.04"/><rect width="11.15" height="12.48" x="170.43" y="31.15" rx="3.04" transform="rotate(51.429 176 62.51)"/><rect width="11.15" height="12.48" x="170.43" y="31.15" rx="3.04" transform="rotate(102.857 176 62.51)"/><rect width="11.15" height="12.48" x="170.43" y="31.15" rx="3.04" transform="rotate(154.286 176 62.51)"/><rect width="11.15" height="12.48" x="170.43" y="31.15" rx="3.04" transform="rotate(205.714 176 62.51)"/><rect width="11.15" height="12.48" x="170.43" y="31.15" rx="3.04" transform="rotate(257.143 176 62.51)"/><rect width="11.15" height="12.48" x="170.43" y="31.15" rx="3.04" transform="rotate(308.571 176 62.51)"/></g></svg></a></h1>
+
+  <main>
+  <section class="hero">
+    <p class="say">kbox <u>compiles and runs</u> Kotlin snippets and shows you <u>everything the compiler wrote</u>.</p>
+    <p class="sub">It's a workbench for people who work on the Kotlin compiler. Your coding agent can use it too.</p>
+
+    <div class="install" id="install">
+      <div class="tabs" role="tablist" aria-label="Install kbox">
+        <button type="button" role="tab" id="tab-macos" aria-controls="macos" aria-selected="true">macOS</button>
+        <button type="button" role="tab" id="tab-windows" aria-controls="windows" aria-selected="false" tabindex="-1">Windows</button>
+        <button type="button" role="tab" id="tab-linux" aria-controls="linux" aria-selected="false" tabindex="-1">Linux</button>
+        <button type="button" role="tab" id="tab-agent" aria-controls="agent" aria-selected="false" tabindex="-1">agent</button>
+      </div>
+      <div class="panel on" role="tabpanel" id="macos" aria-labelledby="tab-macos">
+        <button type="button" class="command" data-copy><span>brew install seclerp/tap/kbox</span><i>copy</i></button>
+        <p class="note">kbox needs Java 21. JS and Wasm programs also need Node.js.</p>
+      </div>
+      <div class="panel" role="tabpanel" id="windows" aria-labelledby="tab-windows">
+        <a class="command" href="https://github.com/seclerp/kbox/releases/download/v{{VERSION}}/kbox-v{{VERSION}}-x86_64-pc-windows-msvc.zip"><span>kbox-v{{VERSION}}-x86_64-pc-windows-msvc.zip</span><i>download</i></a>
+        <p class="note">kbox needs Java 21. JS and Wasm programs also need Node.js. The winget package is waiting for Microsoft's review.</p>
+      </div>
+      <div class="panel" role="tabpanel" id="linux" aria-labelledby="tab-linux">
+        <a class="command" href="https://github.com/seclerp/kbox/releases/download/v{{VERSION}}/kbox-v{{VERSION}}-x86_64-unknown-linux-gnu.tar.gz"><span>kbox-v{{VERSION}}-x86_64-unknown-linux-gnu.tar.gz</span><i>download</i></a>
+        <p class="note">kbox needs Java 21. JS and Wasm programs also need Node.js. Unpack the archive and run ./kbox.</p>
+      </div>
+      <div class="panel" role="tabpanel" id="agent" aria-labelledby="tab-agent">
+        <button type="button" class="command" data-copy id="setup-prompt"><span>Install the kbox skill from https://github.com/<wbr>seclerp/kbox/<wbr>tree/main/<wbr>skills/kbox at user level, then follow its references/setup.md to install kbox and set up its MCP server.</span><i>copy</i></button>
+        <p class="note">The agent installs kbox if you don't have it, and asks before installing Java or Node.js. Works with Claude Code, Codex, Junie, OpenCode and Pi.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="buffer">
+    <h2>One buffer holds the whole program</h2>
+    <p class="lead">There's no project to set up. Write a function, run it and keep editing the same buffer.</p>
+    <div class="lab">
+      <ol class="steps">
+        <li class="on"><button type="button"><b>Start with a file</b><span>It needs a main function and nothing else.</span></button></li>
+        <li><button type="button"><b>Split it into files</b><span>The directives come from the Kotlin compiler's own tests. Files in one module see each other.</span></button></li>
+        <li><button type="button"><b>Split it into modules</b><span>main(lib) means that main depends on lib. Each module is compiled on its own.</span></button></li>
+        <li><button type="button"><b>Change the target</b><span>The same buffer compiles for the JVM, JS and Wasm. Try the list above the code.</span></button></li>
+        <li><button type="button"><b>Use your own compiler</b><span>Start kbox with --kotlinc-sources and the path to your Kotlin checkout. Local sources then appears in the compiler list.</span></button></li>
+      </ol>
+      <div class="window">
+        <div class="bar">
+          <span id="compiler">Kotlin 2.5.0</span>
+          <select id="target" aria-label="Target">
+            <option value="jvm">JVM</option>
+            <option value="js" selected>JS</option>
+            <option value="wasm-js">Wasm (JS)</option>
+            <option value="wasm-wasi">Wasm (WASI)</option>
+          </select>
+        </div>
+        <div class="code" tabindex="0" role="group" aria-label="The snippet">
+          <ol class="on">
+            <li><code><span class="k">fun</span> <span class="f">sum</span>(a: Int, b: Int) = a + b</code></li>
+            <li><code></code></li>
+            <li><code><span class="k">fun</span> <span class="f">main</span>() {</code></li>
+            <li><code>  <span class="k">val</span> a = <span class="n">123</span></code></li>
+            <li><code>  <span class="k">val</span> b = <span class="n">456</span></code></li>
+            <li><code>  <span class="f">println</span>(<span class="s">"Sum of $a and $b is ${sum(a, b)}"</span>)</code></li>
+            <li><code>}</code></li>
+          </ol>
+          <ol>
+            <li class="directive new"><code>// FILE: calc.kt</code></li>
+            <li class="new"><code><span class="k">package</span> calc</code></li>
+            <li><code></code></li>
+            <li><code><span class="k">fun</span> <span class="f">sum</span>(a: Int, b: Int) = a + b</code></li>
+            <li><code></code></li>
+            <li class="directive new"><code>// FILE: main.kt</code></li>
+            <li><code><span class="k">fun</span> <span class="f">main</span>() {</code></li>
+            <li><code>  <span class="k">val</span> a = <span class="n">123</span></code></li>
+            <li><code>  <span class="k">val</span> b = <span class="n">456</span></code></li>
+            <li class="new"><code>  <span class="f">println</span>(<span class="s">"Sum of $a and $b is ${calc.sum(a, b)}"</span>)</code></li>
+            <li><code>}</code></li>
+          </ol>
+          <ol>
+            <li class="directive new"><code>// MODULE: lib</code></li>
+            <li class="directive"><code>// FILE: calc.kt</code></li>
+            <li><code><span class="k">package</span> calc</code></li>
+            <li><code></code></li>
+            <li><code><span class="k">fun</span> <span class="f">sum</span>(a: Int, b: Int) = a + b</code></li>
+            <li><code></code></li>
+            <li class="directive new"><code>// MODULE: main(lib)</code></li>
+            <li class="directive"><code>// FILE: main.kt</code></li>
+            <li><code><span class="k">fun</span> <span class="f">main</span>() {</code></li>
+            <li><code>  <span class="k">val</span> a = <span class="n">123</span></code></li>
+            <li><code>  <span class="k">val</span> b = <span class="n">456</span></code></li>
+            <li><code>  <span class="f">println</span>(<span class="s">"Sum of $a and $b is ${calc.sum(a, b)}"</span>)</code></li>
+            <li><code>}</code></li>
+          </ol>
+        </div>
+        <div class="results">
+          <div>
+            <h3>Run</h3>
+            <p class="quiet" id="command">&gt; node --enable-source-maps main.mjs</p>
+            <p>Sum of 123 and 456 is 579</p>
+            <p class="quiet">finished with exit code 0</p>
+          </div>
+          <div>
+            <h3>The compiler wrote</h3>
+            <p id="files">main.klib
+main.mjs</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="window">
+    <h2>A look around the window</h2>
+    <p class="lead">Point at a line to see where it is.</p>
+    <div class="tour">
+      <ol>
+        <li><button type="button"><b>Pick a compiler and a target</b><span>Any release since 2.0.0 or your own build. Wasm needs 2.4.0, WASI needs 2.4.20.</span></button></li>
+        <li><button type="button"><b>Write the program in one buffer</b><span>It takes directives in the style of the compiler's own tests. Errors are underlined where they happen.</span></button></li>
+        <li><button type="button"><b>Set compiler arguments</b><span>Each stage has its own field, and kbox suggests the flags this compiler knows.</span></button></li>
+        <li><button type="button"><b>Browse what the compiler wrote</b><span>Saved sources, klibs, jars, JavaScript and Wasm.</span></button></li>
+        <li><button type="button"><b>Open a generated file</b><span>This one is the JavaScript for main.kt.</span></button></li>
+        <li><button type="button"><b>Read what your program printed</b><span>If it asks for input, type it here.</span></button></li>
+      </ol>
+      <div class="picture">
+        <img src="img/window.png" width="2052" height="1484" loading="lazy" alt="The kbox window: the outputs tree, a Kotlin snippet, compiler arguments, program output and generated JavaScript">
+        <i style="left:38.6%;top:0.2%;width:19%;height:4.6%"></i>
+        <i style="left:24.9%;top:4.6%;width:39.2%;height:45.2%"></i>
+        <i style="left:64.2%;top:4.3%;width:35.6%;height:31.6%"></i>
+        <i style="left:0.1%;top:4.6%;width:24.8%;height:56%"></i>
+        <i style="left:58.5%;top:49.9%;width:41.3%;height:46.4%"></i>
+        <i style="left:24.9%;top:49.9%;width:33.6%;height:46.4%"></i>
+      </div>
+    </div>
+  </section>
+
+  <section class="block agents" id="agents">
+    <div>
+      <h2>Your agent can run it too</h2>
+      <p class="lead">kbox-mcp gives it the same compilers and targets without opening a window. Paste one prompt, and the agent installs kbox and sets up its MCP server.</p>
+      <button type="button" class="outline" id="copy-prompt">Copy the setup prompt</button>
+      <p class="note">The agent asks you before it downloads a compiler.</p>
+    </div>
+    <ul>
+      <li><b>Run a snippet</b><span>Run this snippet for Wasm.</span></li>
+      <li><b>Diff two versions</b><span>Run this with 2.4.21 and 2.5.0, then diff the output and the generated JavaScript.</span></li>
+      <li><b>Bisect a regression</b><span>This compiled in 2.3.21 and fails in 2.5.0. Bisect to the release that broke it.</span></li>
+      <li><b>Test your build</b><span>I rebuilt ~/kotlin. Does this snippet still crash the compiler?</span></li>
+      <li><b>Try a flag</b><span>What changes in the output with <span class="flag">-Xir-per-file</span>?</span></li>
+      <li><b>Read the output</b><span>Show me the JavaScript you get for sum().</span></li>
+    </ul>
+  </section>
+  </main>
+
+  <p class="warning">kbox has no sandbox. Snippets run on your machine with your permissions, so read them first, including the ones your agent wrote.</p>
+  <footer>
+    <p><a href="https://github.com/seclerp/kbox/releases">releases</a> <a href="https://github.com/seclerp/kbox/issues">issues</a> <a href="https://github.com/seclerp/kbox/blob/main/CONTRIBUTING.md">contributing</a></p>
+    <p>{{VERSION}}, MIT, by <a href="https://seclerp.me">seclerp</a></p>
+  </footer>
+</div>
+</body>
+</html>
