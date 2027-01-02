@@ -52,6 +52,12 @@ Runs on a `v*.*.*` tag push, or manually via `workflow_dispatch` (builds every t
 
 Each target runs `./gradlew installDist`, builds `kbox` and `kbox-mcp` with `cargo build --release --locked -p kbox-desktop -p kbox-mcp`, packages the result, and uploads it to the GitHub release with the extracted notes. The Windows build links the MSVC runtime statically (`-C target-feature=+crt-static`), so both executables run without the VC++ Redistributable. After the upload, the Windows leg renders the winget manifests, updates winget (the runner's copy can be too old for the manifest schema), runs `winget validate`, and uploads them as the `winget-manifests` workflow artifact.
 
+## The website
+
+`.github/workflows/website.yml` publishes `website/` to https://kbox.seclerp.me after every run of the release workflow, and after a push to `main` that changes the site. It replaces `{{VERSION}}` in `index.html` with the latest release. If a download link on the page doesn't work, it publishes nothing and the old site stays online.
+
+The Windows tab offers the zip until winget-pkgs accepts the first `seclerp.kbox` PR. After that, change the tab to `winget install seclerp.kbox` by hand.
+
 ## Package managers
 
 Two jobs publish the release after the builds succeed:
