@@ -50,7 +50,7 @@ Runs on a `v*.*.*` tag push, or manually via `workflow_dispatch` (builds every t
 | macOS 15 (Intel) | `x86_64-apple-darwin` | `zip`: `kbox.app` |
 | Windows | `x86_64-pc-windows-msvc` | `zip`: `kbox.exe`, `kbox-mcp.exe` and session-runner dist |
 
-Each target runs `./gradlew installDist`, builds `kbox` and `kbox-mcp` with `cargo build --release --locked -p kbox-desktop -p kbox-mcp`, packages the result, and uploads it to the GitHub release with the extracted notes. The Windows build links the MSVC runtime statically (`-C target-feature=+crt-static`), so both executables run without the VC++ Redistributable. The Windows leg also renders the winget manifests, updates winget (the runner's copy can be too old for the manifest schema), runs `winget validate`, and uploads them as the `winget-manifests` workflow artifact.
+Each target runs `./gradlew installDist`, builds `kbox` and `kbox-mcp` with `cargo build --release --locked -p kbox-desktop -p kbox-mcp`, packages the result, and uploads it to the GitHub release with the extracted notes. The Windows build links the MSVC runtime statically (`-C target-feature=+crt-static`), so both executables run without the VC++ Redistributable. After the upload, the Windows leg renders the winget manifests, updates winget (the runner's copy can be too old for the manifest schema), runs `winget validate`, and uploads them as the `winget-manifests` workflow artifact.
 
 ## Package managers
 
