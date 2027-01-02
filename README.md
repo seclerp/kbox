@@ -6,6 +6,7 @@
 </p>
 
 <p align="center"><code>kbox</code> is a workbench for Kotlin compiler development: a desktop app for you, an MCP server for your AI agents.</p>
+<p align="center"><a href="https://kbox.seclerp.me">kbox.seclerp.me</a></p>
 <p align="center">
   <a href="https://github.com/seclerp/kbox/actions/workflows/ci.yml"><img src="https://github.com/seclerp/kbox/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
